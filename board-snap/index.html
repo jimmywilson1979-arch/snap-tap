@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2b2118">
+<title>Board Snap</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#1f1812;--card:#2b2219;--card2:#382c20;--line:#4e3d2c;--ink:#f8f1e6;--muted:#cdb898;--accent:#e9b44c;--accent-ink:#2a1c00;--nav:#16110c}
+.board{display:grid;grid-template-columns:repeat(8,1fr);border:4px solid #5c4430;border-radius:6px;overflow:hidden;margin-top:12px;aspect-ratio:1}
+.sq{border:0;padding:0;display:flex;align-items:center;justify-content:center;font-size:min(9.5vw,52px);line-height:1;cursor:pointer;position:relative;font-family:"Segoe UI Symbol","DejaVu Sans","Noto Sans Symbols 2",serif}
+.sq.l{background:#f0d9b5}.sq.d{background:#b58863}
+.sq .pc{filter:drop-shadow(0 1px 0 rgba(0,0,0,.35))}
+.sq .pc.w{color:#fff;-webkit-text-stroke:1.2px #222}.sq .pc.b{color:#111}
+.sq .co{position:absolute;left:2px;bottom:1px;font:600 10px system-ui;color:rgba(0,0,0,.45)}
+.pal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:10px}
+.pal button{min-height:46px;border-radius:8px;border:2px solid var(--line);background:#f0d9b5;font-size:30px;cursor:pointer;font-family:"Segoe UI Symbol","DejaVu Sans",serif}
+.pal button.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.fen{font:13px ui-monospace,Menlo,monospace;word-break:break-all;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.seg button{border:1px solid var(--line);background:var(--card2);color:var(--ink);border-radius:10px;min-height:44px;font:600 15px system-ui;cursor:pointer}
+.seg button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+</style>
+</head>
+<body class="nonav">
+<header><img src="icon-192.png" alt=""><h1>Board Snap</h1><div class="sub">Photo of a chessboard → ready to analyse</div></header>
+<main id="main"></main>
+<input type="file" id="inCam" accept="image/*" capture="environment" class="hide">
+<input type="file" id="inGal" accept="image/*" class="hide">
+<script src="../shared/st.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+const GLYPH = { K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞', P: '♟', k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+const START = ['rnbqkbnr', 'pppppppp', '........', '........', '........', '........', 'PPPPPPPP', 'RNBQKBNR'];
+let B = null, turn = 'w', flip = false, pen = null, busy = '', photo = null, note = '';
+const SYS = `You read chess positions from photos of real chessboards, book diagrams, newspaper puzzles and screens. Be meticulous: check every square, count the pieces, and tell white from black pieces carefully.`;
+
+function fen() {
+  const rows = B.map(r => r.replace(/\.+/g, m => m.length));
+  const has = (sq, p) => B[sq[0]][sq[1]] === p;
+  let c = ''; if (has([7, 4], 'K')) { if (has([7, 7], 'R')) c += 'K'; if (has([7, 0], 'R')) c += 'Q'; } if (has([0, 4], 'k')) { if (has([0, 7], 'r')) c += 'k'; if (has([0, 0], 'r')) c += 'q'; }
+  return `${rows.join('/')} ${turn} ${c || '-'} - 0 1`;
+}
+function problems() {
+  const s = B.join(''), n = ch => s.split(ch).length - 1, out = [];
+  if (n('K') !== 1) out.push(`White has ${n('K')} kings`); if (n('k') !== 1) out.push(`Black has ${n('k')} kings`);
+  if (n('P') > 8 || n('p') > 8) out.push('More than 8 pawns for one side');
+  if (/[Pp]/.test(B[0] + B[7])) out.push('A pawn is on the first or last row');
+  return out;
+}
+function home() {
+  $('#main').innerHTML = `<div class="card"><h2>Snap the board</h2><p class="muted">Take a photo of the chessboard from above (or from White's side), a puzzle in a book or newspaper, or a screenshot. Check the pieces, fix any mistakes by tapping, then analyse it or copy it into Slayer.</p>
+    <div class="btns"><button class="btn" id="bCam">📷 Photo</button><button class="btn ghost" id="bGal">🖼️ Gallery</button></div>
+    <button class="btn ghost full" style="margin-top:10px" id="bBlank">♟ Set up a position by hand</button></div>
+    <div class="card small muted">Best results: straight down from above, the whole board in shot, good light, no shadows across the pieces.</div>` + (ST.keyInfo().key ? '' : ST.keyCard());
+  ST.bindKeyCard(home);
+  $('#bCam').onclick = () => $('#inCam').click(); $('#bGal').onclick = () => $('#inGal').click();
+  $('#bBlank').onclick = () => { B = START.slice(); turn = 'w'; photo = null; note = ''; edit(); };
+}
+function edit() {
+  const probs = B ? problems() : [];
+  let h = '';
+  if (busy) h += `<div class="card"><div class="row"><span class="spin"></span><b>${esc(busy)}</b></div></div>`;
+  if (photo) h += `<details style="margin-top:8px"><summary class="muted small">Show my photo</summary><img src="${photo}" alt="" style="width:100%;border-radius:10px;margin-top:6px"></details>`;
+  if (B) {
+    h += `<div class="board">`;
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { const r = flip ? 7 - i : i, c = flip ? 7 - j : j, p = B[r][c], light = (r + c) % 2 === 0;
+      h += `<button class="sq ${light ? 'l' : 'd'}" data-r="${r}" data-c="${c}" aria-label="${'abcdefgh'[c]}${8 - r}">${p !== '.' ? `<span class="pc ${p === p.toUpperCase() ? 'w' : 'b'}">${GLYPH[p]}</span>` : ''}${(flip ? i === 7 : i === 7) ? `<span class="co">${'abcdefgh'[c]}</span>` : ''}</button>`; }
+    h += `</div><p class="muted small" style="margin:8px 2px">${pen ? `Tap squares to place ${pen === '.' ? 'nothing (clear)' : (pen === pen.toUpperCase() ? 'white ' : 'black ') + { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' }[pen.toLowerCase()]}. Tap the piece again to stop.` : 'Wrong piece? Pick one below, then tap the square.'}</p>
+      <div class="pal">${'KQRBNP'.split('').map(p => `<button data-p="${p}" class="${pen === p ? 'on' : ''}"><span class="pc" style="color:#fff;-webkit-text-stroke:1.2px #222">${GLYPH[p]}</span></button>`).join('')}<button data-p="." class="${pen === '.' ? 'on' : ''}" style="font-size:18px">✖</button>
+        ${'kqrbnp'.split('').map(p => `<button data-p="${p}" class="${pen === p ? 'on' : ''}"><span style="color:#111">${GLYPH[p]}</span></button>`).join('')}<button id="bTurnBoard" style="font-size:18px">⟲</button></div>
+      ${probs.length ? `<div class="card" style="border-color:#b8891c;color:#ffd27a">⚠️ ${probs.map(esc).join(' · ')}</div>` : ''}
+      ${note ? `<p class="small muted">${esc(note)}</p>` : ''}
+      <div class="card"><div class="muted small">Whose move?</div><div class="seg" style="margin-top:6px"><button data-t="w" class="${turn === 'w' ? 'on' : ''}">White to move</button><button data-t="b" class="${turn === 'b' ? 'on' : ''}">Black to move</button></div>
+        <div class="fen" style="margin-top:12px" id="fen">${esc(fen())}</div>
+        <a class="btn full" style="margin-top:12px" target="_blank" rel="noopener" href="https://lichess.org/analysis/standard/${encodeURIComponent(fen().replace(/ /g, '_'))}">📈 Analyse on Lichess (free engine)</a>
+        <button class="btn ghost full" style="margin-top:10px" id="bCopy">📋 Copy position (FEN) for Slayer</button></div>
+      <div class="btns"><button class="btn ghost" id="bFlip">🔄 View from ${flip ? "White's" : "Black's"} side</button><button class="btn ghost" id="bNew">📷 New board</button></div>`;
+  }
+  $('#main').innerHTML = h;
+  if (!B) return;
+  document.querySelectorAll('.sq').forEach(s => s.onclick = () => { if (!pen) { toast('Pick a piece below first'); return; } const r = +s.dataset.r, c = +s.dataset.c; B[r] = B[r].slice(0, c) + pen + B[r].slice(c + 1); edit(); });
+  document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { pen = pen === b.dataset.p ? null : b.dataset.p; edit(); });
+  document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { turn = b.dataset.t; edit(); });
+  $('#bTurnBoard').onclick = () => { B = B.slice().reverse().map(r => r.split('').reverse().join('')); toast('Turned the board round'); edit(); };
+  $('#bCopy').onclick = () => ST.copy(fen());
+  $('#bFlip').onclick = () => { flip = !flip; edit(); };
+  $('#bNew').onclick = () => { B = null; photo = null; home(); };
+}
+async function newPhoto(file) {
+  let img; try { img = await ST.loadImg(file); } catch (e) { toast(e.message); return; }
+  const s = ST.shrink(img, 1600, .9); photo = s.url; B = null; busy = 'Reading the board…'; note = ''; edit();
+  try {
+    const r = await ST.gemini(SYS, [ST.imgPart(s.b64), { text: `Read the chess position.
+Return "rows": exactly 8 strings of exactly 8 characters, from rank 8 (Black's back rank) down to rank 1 (White's back rank), files a→h left to right from White's point of view. Use FEN letters (K Q R B N P for white, k q r b n p for black) and "." for empty squares.
+Work out which way round the board is (from coordinates printed on the board, or where the kings and pawns are) and convert to White's point of view.
+Also give "turn" ("w" or "b" if you can tell, e.g. from a puzzle caption, else "w") and "note" (one short line about anything you weren't sure of).
+JSON: {"rows":[...],"turn":"w","note":""}` }], { temp: 0 });
+    const rows = (r.rows || []).map(x => String(x).replace(/[^KQRBNPkqrbnp.]/g, '.').padEnd(8, '.').slice(0, 8));
+    if (rows.length !== 8) throw new Error("Couldn't read the whole board – try a straighter photo from above.");
+    B = rows; turn = r.turn === 'b' ? 'b' : 'w'; note = r.note || '';
+  } catch (e) { toast(ST.errMsg(e)); }
+  busy = ''; if (!B) home(); else edit();
+}
+const onPick = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) newPhoto(f); };
+$('#inCam').onchange = onPick; $('#inGal').onchange = onPick;
+home();
+}
+</script>
+</body>
+</html>

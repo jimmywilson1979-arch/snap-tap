@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2b1a10">
+<title>Cupboard Snap</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#22160d;--card:#311f12;--card2:#402a19;--line:#5a3c24;--ink:#fff6ec;--muted:#d9bd9f;--accent:#7ee081;--accent-ink:#06300a;--nav:#180f08}
+.tag.low{border-color:#ffb347}
+.tag.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.li{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.li:first-child{border-top:0}
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" alt=""><h1>Cupboard Snap</h1><div class="sub" id="hdr"></div></header>
+<main id="main"></main>
+<nav>
+  <button data-tab="snap" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M5 10h14M9 6v2M9 13v3"/></svg>Snap</button>
+  <button data-tab="list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>List</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
+</nav>
+<input type="file" id="inCam" accept="image/*" capture="environment" class="hide">
+<input type="file" id="inGal" accept="image/*" class="hide">
+<script src="../shared/st.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+const KEY = 'cupboard_v1';
+let L = []; try { L = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(L)); } catch (e) {} };
+let tab = 'snap', P = null;
+const SYS = `You look at photos of a UK kitchen fridge, freezer, cupboard, bathroom cabinet or cleaning cupboard and name what's there in shopping-list words (e.g. "semi-skimmed milk", "Weetabix", "washing-up liquid"). Judge if something looks nearly empty or running low.`;
+function show(t) { tab = t; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.tab));
+function render() { const n = L.filter(i => !i.got).length; $('#hdr').textContent = n ? `${n} on the list` : ''; ({ snap: renderSnap, list: renderList, settings: renderSettings })[tab](); }
+const onList = name => L.some(i => !i.got && i.name.toLowerCase() === name.toLowerCase());
+function renderSnap() {
+  let h = '';
+  if (!P) h = `<div class="card"><h2>What are you running low on?</h2><p class="muted">Open the fridge or a cupboard and take a photo. Tap anything you need more of and it goes on your shopping list – then send it to Shop Nudge so you get reminded at the shop.</p>
+    <div class="btns"><button class="btn" id="bCam">📷 Photo</button><button class="btn ghost" id="bGal">🖼️ Gallery</button></div></div>`;
+  else {
+    h = ST.photoHTML(P.url, P.objs.map(o => ({ ...o, label: (onList(o.name) ? '✓ ' : o.low ? '⚠ ' : '') + o.name })), -1, { busy: P.busy, pt: P.pt });
+    if (!P.busy) h += `<p class="muted small" style="margin:8px 2px">Tap things to add them to the list (⚠ = looks low). Tap anywhere else to add whatever's there.</p>
+      ${P.objs.some(o => o.low && !onList(o.name)) ? `<button class="btn full" id="bLow">➕ Add everything that looks low</button>` : ''}
+      <div class="btns" style="margin-top:10px"><button class="btn ghost" id="bCam">📷 Next cupboard</button><button class="btn ghost" id="bList">🛒 See the list</button></div>`;
+  }
+  $('#main').innerHTML = h;
+  document.querySelectorAll('#stPic .tag').forEach((t, i) => { const o = P.objs[i]; if (onList(o.name)) t.classList.add('on'); else if (o.low) t.classList.add('low'); });
+  const b = id => $(id);
+  if (b('#bCam')) b('#bCam').onclick = () => $('#inCam').click(); if (b('#bGal')) b('#bGal').onclick = () => $('#inGal').click();
+  if (b('#bList')) b('#bList').onclick = () => show('list');
+  if (b('#bLow')) b('#bLow').onclick = () => { P.objs.filter(o => o.low).forEach(o => add(o.name)); render(); };
+  if (P) ST.bindPhoto(i => { const o = P.objs[i]; if (onList(o.name)) { L = L.filter(x => !(x.name.toLowerCase() === o.name.toLowerCase() && !x.got)); save(); } else add(o.name); render(); }, (x, y) => { if (!P.busy) point(x, y); });
+}
+function add(name) { if (!name || onList(name)) return; L.unshift({ id: 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name, got: false, sent: false }); save(); }
+async function newPhoto(file) {
+  let img; try { img = await ST.loadImg(file); } catch (e) { toast(e.message); return; }
+  const s = ST.shrink(img, 1400, .85); P = { url: s.url, b64: s.b64, objs: [], busy: 'Looking in the cupboard…' }; show('snap');
+  try { const r = await ST.gemini(SYS, [ST.imgPart(s.b64), { text: `List up to 15 products you can see. For each: "name" (shopping-list words), "low" (true if it looks nearly empty or there's only one left), "box_2d" [ymin,xmin,ymax,xmax] 0–1000. JSON: {"items":[...]}` }]);
+    P.objs = (r.items || []).filter(o => o.name && Array.isArray(o.box_2d)).slice(0, 15); } catch (e) { toast(ST.errMsg(e)); }
+  P.busy = ''; render();
+}
+async function point(x, y) {
+  P.busy = 'What\'s that…'; P.pt = [x, y]; render();
+  try { const r = await ST.gemini(SYS, [ST.imgPart(P.b64), { text: `What product is at x=${Math.round(x)}, y=${Math.round(y)} (0–1000 from top-left)? JSON: {"name":"","box_2d":[ymin,xmin,ymax,xmax]}` }]);
+    if (r.name) { if (!Array.isArray(r.box_2d)) r.box_2d = [y - 40, x - 40, y + 40, x + 40]; r.pt = [x, y]; P.objs.push(r); add(r.name); toast('Added ' + r.name); } } catch (e) { toast(ST.errMsg(e)); }
+  P.busy = ''; P.pt = null; render();
+}
+function renderList() {
+  const need = L.filter(i => !i.got), got = L.filter(i => i.got);
+  let h = `<div class="card"><h2>Shopping list</h2>${need.length ? need.map(i => `<div class="li"><span>${esc(i.name)}</span><button class="btn ghost sm" data-nudge="${i.id}">${i.sent ? '✓ Sent' : '🛒 Shop Nudge'}</button><button class="btn sm" data-got="${i.id}">Got it</button></div>`).join('') : '<p class="muted" style="margin:0">Nothing on the list.</p>'}
+    <div class="row" style="margin-top:10px"><input id="addI" placeholder="Add something…"><button class="btn" id="bAdd" style="min-width:70px">Add</button></div></div>`;
+  if (need.length) h += `<div class="btns"><button class="btn ghost" id="bShare">📤 Share list</button><button class="btn ghost" id="bCopy">📋 Copy list</button></div>
+    <p class="muted small">🛒 Shop Nudge opens your phone's share menu – pick “Add to Shop Nudge” and the item's filled in, ready to save.</p>`;
+  if (got.length) h += `<div class="card"><h2 style="font-size:15px" class="muted">Got (${got.length})</h2><div class="small muted">${got.slice(0, 20).map(i => esc(i.name)).join(', ')}</div><button class="btn ghost sm" style="margin-top:8px" id="bClear">Clear these</button></div>`;
+  $('#main').innerHTML = h;
+  const addI = () => { const v = $('#addI').value.trim(); if (v) { add(v); render(); } };
+  $('#bAdd').onclick = addI; $('#addI').onkeydown = e => { if (e.key === 'Enter') addI(); };
+  document.querySelectorAll('[data-got]').forEach(b => b.onclick = () => { L.find(x => x.id === b.dataset.got).got = true; save(); render(); });
+  document.querySelectorAll('[data-nudge]').forEach(b => b.onclick = async () => { const i = L.find(x => x.id === b.dataset.nudge);
+    if (navigator.share) { try { await navigator.share({ text: i.name }); i.sent = true; save(); render(); } catch (e) {} } else ST.copy(i.name); });
+  const text = () => need.map(i => '• ' + i.name).join('\n');
+  if ($('#bShare')) $('#bShare').onclick = async () => { if (navigator.share) { try { await navigator.share({ title: 'Shopping list', text: 'Shopping list:\n' + text() }); } catch (e) {} } else ST.copy(text()); };
+  if ($('#bCopy')) $('#bCopy').onclick = () => ST.copy(text());
+  if ($('#bClear')) $('#bClear').onclick = () => { L = L.filter(i => !i.got); save(); render(); };
+}
+function renderSettings() { $('#main').innerHTML = ST.keyCard(); ST.bindKeyCard(renderSettings); }
+const onPick = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) newPhoto(f); };
+$('#inCam').onchange = onPick; $('#inGal').onchange = onPick;
+show('snap');
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d3550">
+<title>Packing Check</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#0b2a40;--card:#113a56;--card2:#174a6c;--line:#245f86;--ink:#eef8ff;--muted:#a3c8e0;--accent:#ff9f43;--accent-ink:#331a00;--nav:#081f30}
+.item{display:grid;grid-template-columns:30px 1fr auto;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line);cursor:pointer}
+.item:first-child{border-top:0}
+.item .ck{width:26px;height:26px;border-radius:8px;border:2px solid var(--muted);display:flex;align-items:center;justify-content:center;font-weight:900}
+.item.done .ck{background:#2fd27a;border-color:#2fd27a;color:#032}
+.item.done .nm{text-decoration:line-through;color:var(--muted)}
+.item .who{font-size:12px;color:var(--muted)}
+.item .snap{font-size:12px;color:#2fd27a}
+.prog{height:12px;border-radius:99px;background:var(--card2);overflow:hidden;margin-top:6px}.prog i{display:block;height:100%;background:#2fd27a}
+.trip{cursor:pointer}
+.opts{display:flex;flex-wrap:wrap;gap:6px}
+.opts button{border:1px solid var(--line);background:var(--card2);color:var(--ink);border-radius:99px;padding:8px 14px;font:600 15px system-ui;cursor:pointer;min-height:42px}
+.opts button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.grp{font-weight:800;color:var(--muted);margin:12px 0 2px;font-size:14px;text-transform:none}
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" alt=""><h1>Packing Check</h1><div class="sub" id="hdr"></div></header>
+<main id="main"></main>
+<nav>
+  <button data-tab="trips" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="7" width="16" height="13" rx="2"/><path d="M9 7V4h6v3M4 12h16"/></svg>Trips</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
+</nav>
+<input type="file" id="inCam" accept="image/*" capture="environment" class="hide">
+<input type="file" id="inGal" accept="image/*" class="hide">
+<script src="../shared/st.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+const KEY = 'packing_v1';
+let TRIPS = []; try { TRIPS = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(TRIPS)); } catch (e) {} };
+let tab = 'trips', T = null, busy = '', draft = { name: 'Tenerife', kind: 'beach', days: 7, who: '', flying: true, extra: '' };
+const SYS = `You help a UK family pack for trips. Lists are practical, not padded – real things people forget (chargers, adaptors, suncream, medicines, passports, EHIC/GHIC card, travel docs, kids' comforters). British English.`;
+const uid = () => Math.random().toString(36).slice(2, 9);
+
+function show(t) { tab = t; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => { T = null; show(b.dataset.tab); });
+function render() { $('#hdr').textContent = T ? `${T.items.filter(i => i.packed).length}/${T.items.length} packed` : ''; tab === 'settings' ? renderSettings() : (T ? renderTrip() : renderTrips()); }
+
+function renderTrips() {
+  const o = (k, list) => `<div class="opts">${list.map(([v, l]) => `<button data-k="${k}" data-v="${v}" class="${String(draft[k]) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  let h = TRIPS.map(t => { const n = t.items.filter(i => i.packed).length; return `<div class="card trip" data-id="${t.id}"><b>${esc(t.name)}</b> <span class="muted small">· ${t.days} days</span><div class="small muted">${n} of ${t.items.length} packed</div><div class="prog"><i style="width:${t.items.length ? n / t.items.length * 100 : 0}%"></i></div></div>`; }).join('');
+  h += `<div class="card"><h2>New trip</h2><label class="f">Where / what<input id="dName" value="${esc(draft.name)}" placeholder="e.g. Tenerife, cabin break, wedding weekend"></label>
+    <div style="height:10px"></div>${o('kind', [['beach', '🏖️ Beach'], ['city', '🏙️ City'], ['cabin', '🌲 Cabin/camping'], ['weekend', '👜 Weekend away'], ['wedding', '💍 Wedding'], ['work', '💼 Work']])}
+    <div style="height:10px"></div>${o('days', [[2, '2 days'], [3, '3 days'], [5, '5 days'], [7, '1 week'], [10, '10 days'], [14, '2 weeks']])}
+    <div style="height:10px"></div>${o('flying', [[true, '✈️ Flying'], [false, '🚗 Not flying']])}
+    <label class="f" style="margin-top:10px">Who's going? (names, ages for kids)<input id="dWho" value="${esc(draft.who)}" placeholder="e.g. James, Kelly, Harry (8)"></label>
+    <label class="f" style="margin-top:10px">Anything special? (optional)<input id="dExtra" value="${esc(draft.extra)}" placeholder="e.g. cabin bags only, swimming, smart dinner"></label>
+    <button class="btn full" style="margin-top:12px" id="bMake" ${busy ? 'disabled' : ''}>${busy ? esc(busy) : '✨ Make the packing list'}</button></div>`;
+  $('#main').innerHTML = h;
+  document.querySelectorAll('.trip').forEach(c => c.onclick = () => { T = TRIPS.find(t => t.id === c.dataset.id); render(); });
+  document.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const k = b.dataset.k; draft[k] = k === 'days' ? +b.dataset.v : k === 'flying' ? b.dataset.v === 'true' : b.dataset.v; renderTrips(); });
+  $('#dName').oninput = e => draft.name = e.target.value; $('#dWho').oninput = e => draft.who = e.target.value; $('#dExtra').oninput = e => draft.extra = e.target.value;
+  $('#bMake').onclick = makeList;
+}
+async function makeList() {
+  busy = 'Writing your list…'; renderTrips();
+  try {
+    const r = await ST.gemini(SYS, [{ text: `Packing list for: ${draft.name} (${draft.kind}), ${draft.days} days, ${draft.flying ? 'flying' : 'not flying'}. Travellers: ${draft.who || 'not given'}. ${draft.extra ? 'Notes: ' + draft.extra + '.' : ''}
+Give items grouped (Documents & money, Clothes, Toiletries & health, Tech, Kids, Beach/activities, Other – only groups that apply). Give quantities for clothes based on the days. Put a person's name on items that belong to one person ("who"), otherwise "".
+JSON: {"items":[{"name":"","group":"","qty":1,"who":""}]}` }], { temp: .4 });
+    T = { id: uid(), name: draft.name || 'Trip', days: draft.days, created: ST.today(), items: (r.items || []).map(i => ({ id: uid(), name: i.name, group: i.group || 'Other', qty: i.qty || 1, who: i.who || '', packed: false, snap: false })) };
+    TRIPS.unshift(T); save();
+  } catch (e) { toast(ST.errMsg(e)); }
+  busy = ''; render();
+}
+function renderTrip() {
+  const n = T.items.filter(i => i.packed).length, missing = T.items.filter(i => !i.packed);
+  const groups = [...new Set(T.items.map(i => i.group))];
+  let h = `<button class="btn ghost sm" id="back" style="margin-top:8px">◀ All trips</button>
+    <div class="card"><h2>${esc(T.name)}</h2><div class="small muted">${n} of ${T.items.length} packed</div><div class="prog"><i style="width:${T.items.length ? n / T.items.length * 100 : 0}%"></i></div>
+    <p class="muted small" style="margin:10px 0 8px">Lay everything out on the bed (or open the case) and snap it – I'll tick off what I can see.</p>
+    <div class="btns"><button class="btn" id="bCam">📷 Snap the bed</button><button class="btn ghost" id="bGal">🖼️ Gallery</button></div>
+    ${busy ? `<div class="row" style="margin-top:12px"><span class="spin"></span><b>${esc(busy)}</b></div>` : ''}${T.lastSeen ? `<p class="small" style="margin:10px 0 0">Last photo: spotted ${esc(T.lastSeen)}</p>` : ''}</div>`;
+  if (missing.length && n) h += `<div class="card" style="border-color:var(--accent)"><b>Still to pack (${missing.length}):</b> <span class="small">${missing.map(i => esc(i.name)).join(', ')}</span></div>`;
+  h += `<div class="card">${groups.map(g => `<div class="grp">${esc(g)}</div>` + T.items.filter(i => i.group === g).map(i => `<div class="item ${i.packed ? 'done' : ''}" data-id="${i.id}"><span class="ck">${i.packed ? '✓' : ''}</span><div><div class="nm">${esc(i.name)}${i.qty > 1 ? ' × ' + i.qty : ''}</div>${i.who ? `<div class="who">${esc(i.who)}</div>` : ''}</div>${i.snap ? '<span class="snap">📷 seen</span>' : '<span></span>'}</div>`).join('')).join('')}
+    <div class="row" style="margin-top:12px"><input id="addI" placeholder="Add something…"><button class="btn" id="bAdd" style="min-width:70px">Add</button></div></div>
+    <div class="btns"><button class="btn ghost" id="bReset">↺ Untick all</button><button class="btn ghost" id="bDel" style="color:#ff9a8f">Delete trip</button></div>`;
+  $('#main').innerHTML = h;
+  $('#back').onclick = () => { T = null; render(); };
+  $('#bCam').onclick = () => $('#inCam').click(); $('#bGal').onclick = () => $('#inGal').click();
+  document.querySelectorAll('.item').forEach(r => r.onclick = () => { const i = T.items.find(x => x.id === r.dataset.id); i.packed = !i.packed; if (!i.packed) i.snap = false; save(); render(); });
+  const add = () => { const v = $('#addI').value.trim(); if (!v) return; T.items.push({ id: uid(), name: v, group: 'Other', qty: 1, who: '', packed: false }); save(); render(); };
+  $('#bAdd').onclick = add; $('#addI').onkeydown = e => { if (e.key === 'Enter') add(); };
+  $('#bReset').onclick = () => { T.items.forEach(i => { i.packed = false; i.snap = false; }); T.lastSeen = ''; save(); render(); };
+  $('#bDel').onclick = e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Tap again'; return; } TRIPS = TRIPS.filter(t => t !== T); T = null; save(); render(); };
+}
+async function snap(file) {
+  let img; try { img = await ST.loadImg(file); } catch (e) { toast(e.message); return; }
+  const s = ST.shrink(img, 1600, .85); busy = 'Checking what\'s there…'; render();
+  try {
+    const list = T.items.filter(i => !i.packed).map(i => ({ id: i.id, name: i.name + (i.qty > 1 ? ' x' + i.qty : '') }));
+    const r = await ST.gemini(SYS, [ST.imgPart(s.b64), { text: `This photo shows things laid out for packing. Here is the list of items not ticked yet: ${JSON.stringify(list)}.
+Return "seen": the ids of list items you can clearly see in the photo (for clothes with quantities, only if you can see roughly enough). Be careful – only tick things you can actually see. Also "extra": short names of useful things you see that aren't on the list, and "summary": one short line of what you spotted.
+JSON: {"seen":[],"extra":[],"summary":""}` }], { temp: .1 });
+    let n = 0; (r.seen || []).forEach(id => { const i = T.items.find(x => x.id === id); if (i && !i.packed) { i.packed = true; i.snap = true; n++; } });
+    T.lastSeen = r.summary || ''; save();
+    toast(n ? `Ticked off ${n} thing${n > 1 ? 's' : ''}` : "Couldn't see anything new from the list");
+  } catch (e) { toast(ST.errMsg(e)); }
+  busy = ''; render();
+}
+function renderSettings() { $('#main').innerHTML = ST.keyCard(); ST.bindKeyCard(renderSettings); }
+const onPick = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f && T) snap(f); };
+$('#inCam').onchange = onPick; $('#inGal').onchange = onPick;
+show('trips');
+}
+</script>
+</body>
+</html>

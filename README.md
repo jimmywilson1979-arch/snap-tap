@@ -10,6 +10,11 @@ Photo apps that share one engine: take a photo, Gemini finds and labels the thin
 - **toy-stories/** – snap the toys, get a picture-book story starring them, read aloud; English or Welsh.
 - **nature/** – identify wildlife and plants with English and Welsh names; a Spotted book with badges.
 - **build-buddy/** – snap spread-out bricks, get build ideas that use those colours; timer and show-and-tell awards.
+- **fix-it/** – error codes, boiler panels, dashboard lights: what they mean, safe checks, follow-up questions.
+- **board-snap/** – read a chess position from a photo, fix it by tapping, analyse on Lichess or copy the FEN.
+- **packing/** – trip packing lists; snap the bed to tick off what's there.
+- **price-ghost/** – identify a product from a photo, compare UK prices online, keep a watch list with price history.
+- **cupboard/** – snap the fridge or cupboard, tap what's low, share items to Shop Nudge.
 - **shared/** – the Gemini key, calls and photo helpers used by all of them.
 
 The Gemini key is shared with the other apps on the same phone (Flip Check, Poco a Poco, Style Studio).

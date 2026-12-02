@@ -89,7 +89,8 @@ function home() {
   $('#main').innerHTML = `<div class="card"><h2>Make a colouring page</h2><p class="muted">Turn a photo – the dog, the house, a toy, a day out – or a picture from your art library into a page ready to print and colour.</p>
     <div class="btns"><button class="btn" id="bCam">📷 Photo</button><button class="btn ghost" id="bGal">🖼️ Gallery</button></div>
     <button class="btn ghost full" style="margin-top:10px" id="bLib">🎨 Pick from the art library</button></div>
-    <div class="card small muted">Tip: photos with one clear subject and a plain background make the best pages. Pictures from the art library (animals, dinosaurs, space, Christmas, Pip…) work brilliantly.</div>`;
+    <div class="card small muted">Tip: photos with one clear subject and a plain background make the best pages. Pictures from the art library (animals, dinosaurs, space, Christmas, Pip…) work brilliantly.</div>` + ST.keyCard();
+  ST.bindKeyCard(home);
   $('#bCam').onclick = () => $('#inCam').click(); $('#bGal').onclick = () => $('#inGal').click();
   $('#bLib').onclick = async () => { const im = await ST.pickFromLibrary(['Animals', 'Dinosaurs', 'Space', 'Christmas', 'Kingdom', 'Treasure', 'North Pole', 'Dragon', 'Pip']); if (im) start(im, im.title || ''); };
 }

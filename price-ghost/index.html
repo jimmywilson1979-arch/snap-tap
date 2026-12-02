@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1c1630">
+<title>Price Ghost</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#161226;--card:#211b38;--card2:#2c2449;--line:#3f3466;--ink:#f4f1ff;--muted:#b3a9d8;--accent:#7cf7c4;--accent-ink:#00301f;--nav:#100d1c}
+.big{font-size:22px;font-weight:800;line-height:1.15}
+.opt{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:10px 0;border-top:1px solid var(--line)}
+.opt:first-child{border-top:0}.opt b.p{font-size:18px;white-space:nowrap;text-align:right}
+.verdict{border-radius:12px;padding:12px;font-weight:800;font-size:18px;margin-top:10px}
+.v-good{background:#174d33;border:1px solid #2fd27a}.v-bad{background:#4d1a1a;border:1px solid #d24a2f}.v-meh{background:#45360f;border:1px solid #b8891c}
+.w{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center}
+.w .best{font-size:20px;font-weight:800;text-align:right;white-space:nowrap}
+.spark{display:flex;align-items:flex-end;gap:2px;height:28px;margin-top:6px}.spark i{flex:1;background:var(--accent);opacity:.7;border-radius:2px 2px 0 0;min-height:2px}
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" alt=""><h1>Price Ghost</h1><div class="sub">Snap it · check it · watch it</div></header>
+<main id="main"></main>
+<nav>
+  <button data-tab="snap" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Snap</button>
+  <button data-tab="watch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3C7 3 5 7 5 11v9l2.3-1.7L9.7 20l2.3-1.7 2.3 1.7 2.4-1.7L19 20v-9c0-4-2-8-7-8z"/><circle cx="9.5" cy="10" r="1"/><circle cx="14.5" cy="10" r="1"/></svg>Watching</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
+</nav>
+<input type="file" id="inCam" accept="image/*" capture="environment" class="hide">
+<input type="file" id="inGal" accept="image/*" class="hide">
+<script src="../shared/st.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+const KEY = 'priceghost_v1';
+let W = []; try { W = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(W)); } catch (e) {} };
+const STARTER = ['PS Portal', 'Mous cabin suitcase', 'Mous travel backpack', 'Nikon D7200 kit', 'Arctic Army jacket'];
+let tab = 'snap', P = null, busy = '';
+const SYS = `You are a sharp UK bargain hunter. You identify exact products from photos (brand, model, size/variant) and find real current UK prices. Only report prices you actually found in search results; never invent a price or a shop. Note when a price is used/refurbished, a different variant, or needs a membership.`;
+const num = s => { const m = String(s || '').replace(/,/g, '').match(/\d+(\.\d+)?/); return m ? +m[0] : null; };
+const gbp = n => n == null ? '–' : '£' + (n % 1 ? n.toFixed(2) : n);
+
+function show(t) { tab = t; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.tab));
+function render() { ({ snap: renderSnap, watch: renderWatch, settings: renderSettings })[tab](); }
+
+function renderSnap() {
+  let h = '';
+  if (!P) h = `<div class="card"><h2>Is this a good price?</h2><p class="muted">In a shop? Snap the product (and its price label if you can). Price Ghost works out exactly what it is, checks what it costs online right now, and can watch it for you.</p>
+    <div class="btns"><button class="btn" id="bCam">📷 Photo</button><button class="btn ghost" id="bGal">🖼️ Gallery</button></div></div>`;
+  else {
+    h = ST.photoHTML(P.url, [], -1, { busy });
+    const r = P.r;
+    if (r && !busy) {
+      h += `<div class="card"><div class="small muted">${esc(r.category || '')}</div><div class="big">${esc(r.product || 'Not sure what this is')}</div>${r.variant ? `<div class="small">${esc(r.variant)}</div>` : ''}
+        <label class="f" style="margin-top:10px">Price here (£)<input id="here" inputmode="decimal" value="${P.here ?? (r.shelf_price ?? '')}" placeholder="from the label"></label></div>`;
+      if (P.prices) {
+        const best = (P.prices.options || []).map(o => num(o.price)).filter(n => n != null).sort((a, b) => a - b)[0], here = num(P.here ?? r.shelf_price);
+        if (here != null && best != null) { const diff = here - best; h += `<div class="verdict ${diff > 1 ? 'v-bad' : diff < -1 ? 'v-good' : 'v-meh'}">${diff > 1 ? `👻 ${gbp(Math.round(diff * 100) / 100)} cheaper online` : diff < -1 ? '✅ Good price – cheaper than online' : '👌 About the same as online'}</div>`; }
+        h += `<div class="card">${pricesHTML(P.prices)}</div>`;
+      } else h += `<button class="btn full" id="bCheck">🔎 Check prices online</button>`;
+      h += `<div class="btns" style="margin-top:10px"><button class="btn ghost" id="bWatch">👻 Watch this</button><button class="btn ghost" id="bNew">📷 Something else</button></div>`;
+    }
+  }
+  $('#main').innerHTML = h;
+  const b = id => $(id);
+  if (b('#bCam')) b('#bCam').onclick = () => $('#inCam').click(); if (b('#bGal')) b('#bGal').onclick = () => $('#inGal').click();
+  if (b('#here')) b('#here').oninput = e => { P.here = e.target.value; };
+  if (b('#here')) b('#here').onchange = () => renderSnap();
+  if (b('#bCheck')) b('#bCheck').onclick = async () => { busy = 'Checking UK shops…'; renderSnap(); P.prices = await search(P.r.product + (P.r.variant ? ' ' + P.r.variant : '')); busy = ''; renderSnap(); };
+  if (b('#bWatch')) b('#bWatch').onclick = () => { addWatch(P.r.product + (P.r.variant ? ' ' + P.r.variant : ''), null, P.prices); show('watch'); };
+  if (b('#bNew')) b('#bNew').onclick = () => { P = null; renderSnap(); };
+}
+function pricesHTML(p) {
+  if (p.none) return `<p class="muted" style="margin:0">${esc(p.none)}</p>`;
+  return `<h2>Online right now</h2>${(p.options || []).map(o => `<div class="opt"><div><b>${esc(o.shop)}</b><div class="small">${esc(o.product || '')}</div>${o.note ? `<div class="small muted">${esc(o.note)}</div>` : ''}</div><b class="p">${esc(o.price)}</b></div>`).join('')}
+    ${p.tip ? `<p class="small" style="margin:8px 0 0">💡 ${esc(p.tip)}</p>` : ''}${(p._sources || []).length ? `<div class="src small muted" style="margin-top:6px">Sources: ${p._sources.map(s => `<a href="${esc(s.uri)}" target="_blank" rel="noopener">${esc(s.title || 'link')}</a>`).join(' · ')}</div>` : ''}`;
+}
+async function search(q) {
+  try { return await ST.gemini(SYS, [{ text: `Use Google Search to find the current UK price of: "${q}". Check major UK retailers (Amazon UK, Argos, Currys, John Lewis, Very, the brand's own shop, eBay UK new) and price comparison sites. Give 3–6 options, cheapest first, new unless stated.
+Reply ONLY with JSON: {"options":[{"shop":"","product":"","price":"£x.xx","note":""}],"tip":"one short buying tip, e.g. sale timing or a code"}` }], { search: true, temp: .1 }); }
+  catch (e) { return { none: e.message === 'SEARCHOFF' ? "Live search isn't available on this key." : ST.errMsg(e) }; }
+}
+async function newPhoto(file) {
+  let img; try { img = await ST.loadImg(file); } catch (e) { toast(e.message); return; }
+  const s = ST.shrink(img, 1400, .86); P = { url: s.url, r: null, prices: null }; busy = 'Working out what this is…'; show('snap');
+  try { P.r = await ST.gemini(SYS, [ST.imgPart(s.b64), { text: `Identify the exact product (brand, model, size/colour/variant) and read the shelf or label price if one is visible.
+JSON: {"product":"","variant":"","category":"","shelf_price":number or null}` }]); } catch (e) { toast(ST.errMsg(e)); P = null; }
+  busy = ''; render();
+}
+function addWatch(name, target, prices) {
+  if (W.some(w => w.name.toLowerCase() === name.toLowerCase())) { toast('Already watching that'); return; }
+  const w = { id: 'w' + Date.now().toString(36), name, target: target || null, added: ST.today(), hist: [] };
+  if (prices && prices.options) logPrices(w, prices); W.unshift(w); save(); toast('Watching it 👻');
+}
+function logPrices(w, p) { const best = (p.options || []).map(o => ({ n: num(o.price), o })).filter(x => x.n != null).sort((a, b) => a.n - b.n)[0]; if (best) w.hist.push({ d: ST.today(), p: best.n, shop: best.o.shop }); w.last = p; w.checked = ST.today(); }
+function renderWatch() {
+  let h = `<div class="card"><h2>Watching</h2><p class="muted small" style="margin:0">Tap “Check all” now and then – Price Ghost keeps the best price each time so you can see when it drops.</p>
+    <div class="row" style="margin-top:10px"><input id="newW" placeholder="Add something to watch…"><button class="btn" id="bAddW" style="min-width:70px">Add</button></div>
+    ${W.length ? `<button class="btn full" style="margin-top:10px" id="bAll" ${busy ? 'disabled' : ''}>${busy ? esc(busy) : '🔎 Check all prices now'}</button>` : `<button class="btn ghost full" style="margin-top:10px" id="bStarter">Add my starter list (PS Portal, Mous bags…)</button>`}</div>`;
+  W.forEach(w => { const last = w.hist[w.hist.length - 1], lo = w.hist.length ? Math.min(...w.hist.map(x => x.p)) : null, hi = w.hist.length ? Math.max(...w.hist.map(x => x.p)) : null;
+    const drop = w.hist.length > 1 && last.p < w.hist[w.hist.length - 2].p;
+    h += `<div class="card"><div class="w"><div><b>${esc(w.name)}</b><div class="small muted">${last ? `Best: ${esc(last.shop)} · checked ${esc(w.checked)}` : 'Not checked yet'}${w.target ? ` · target ${gbp(w.target)}` : ''}</div></div><div class="best">${last ? gbp(last.p) : '–'}${drop ? ' <span style="color:#2fd27a">▼</span>' : ''}</div></div>
+      ${w.hist.length > 1 ? `<div class="spark">${w.hist.slice(-20).map(x => `<i style="height:${hi === lo ? 60 : 15 + (x.p - lo) / (hi - lo) * 85}%" title="${x.d}: ${gbp(x.p)}"></i>`).join('')}</div><div class="small muted">Lowest seen ${gbp(lo)}</div>` : ''}
+      ${last && w.target && last.p <= w.target ? `<div class="verdict v-good">🎯 At or under your target!</div>` : ''}
+      <details style="margin-top:8px"><summary class="small muted">Details</summary>${w.last ? pricesHTML(w.last) : ''}
+        <label class="f" style="margin-top:8px">Target price (£)<input inputmode="decimal" data-t="${w.id}" value="${w.target ?? ''}"></label>
+        <div class="btns" style="margin-top:8px"><button class="btn ghost sm" data-one="${w.id}">Check now</button><button class="btn ghost sm" data-del="${w.id}" style="color:#ff9a8f">Stop watching</button></div></details></div>`; });
+  $('#main').innerHTML = h;
+  const add = () => { const v = $('#newW').value.trim(); if (v) { addWatch(v, null, null); renderWatch(); } };
+  $('#bAddW').onclick = add; $('#newW').onkeydown = e => { if (e.key === 'Enter') add(); };
+  if ($('#bStarter')) $('#bStarter').onclick = () => { STARTER.forEach(n => addWatch(n, null, null)); renderWatch(); };
+  if ($('#bAll')) $('#bAll').onclick = async () => { for (let i = 0; i < W.length; i++) { busy = `Checking ${i + 1} of ${W.length}…`; renderWatch(); const p = await search(W[i].name); if (!p.none) logPrices(W[i], p); save(); } busy = ''; renderWatch(); toast('All checked'); };
+  document.querySelectorAll('[data-one]').forEach(b => b.onclick = async () => { const w = W.find(x => x.id === b.dataset.one); b.textContent = 'Checking…'; const p = await search(w.name); if (!p.none) logPrices(w, p); else toast(p.none); save(); renderWatch(); });
+  document.querySelectorAll('[data-t]').forEach(i => i.onchange = () => { W.find(x => x.id === i.dataset.t).target = num(i.value); save(); renderWatch(); });
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Sure?'; return; } W = W.filter(x => x.id !== b.dataset.del); save(); renderWatch(); });
+}
+function renderSettings() { $('#main').innerHTML = ST.keyCard() + `<div class="card"><h2>Coming next</h2><p class="muted small">Automatic daily checks with Telegram alerts need a small server job – ask Claude to set it up when you're ready.</p></div>`; ST.bindKeyCard(renderSettings); }
+const onPick = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) newPhoto(f); };
+$('#inCam').onchange = onPick; $('#inGal').onchange = onPick;
+show('snap');
+}
+</script>
+</body>
+</html>
