@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#20173f">
+<title>Toy Stories</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700&display=swap">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#1b1438;--card:#271d50;--card2:#33276a;--line:#46378c;--ink:#fff8ee;--muted:#c9bdf0;--accent:#ffb347;--accent-ink:#3a1f00;--nav:#130e29}
+body{font-family:"Baloo 2",system-ui,sans-serif}
+h1,h2{font-family:"Baloo 2",system-ui,sans-serif}
+.cast{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px}
+.toy{background:var(--card2);border:2px solid var(--line);border-radius:14px;padding:6px;text-align:center}
+.toy img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;background:#000}
+.toy input{margin-top:6px;padding:6px 8px;font:700 15px "Baloo 2",system-ui;text-align:center}
+.toy .x{background:none;border:0;color:var(--muted);font-size:13px;cursor:pointer;min-height:30px}
+.opts{display:flex;flex-wrap:wrap;gap:6px}
+.opts button{border:2px solid var(--line);background:var(--card2);color:var(--ink);border-radius:99px;padding:8px 14px;font:700 15px "Baloo 2",system-ui;cursor:pointer;min-height:42px}
+.opts button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.book{background:#fff8ee;color:#2b1d0e;border-radius:18px;padding:18px;min-height:60vh;display:flex;flex-direction:column;gap:12px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.book h2{font-size:28px;line-height:1.1;margin:0;color:#5a2d82;text-align:center}
+.book .pics{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.book .pics img{width:min(42%,190px);aspect-ratio:1;object-fit:cover;border-radius:50%;border:6px solid #ffb347;box-shadow:0 4px 12px rgba(0,0,0,.2)}
+.book p{font-size:21px;line-height:1.5;margin:0}
+.book .pg{text-align:center;color:#9a7b55;font-size:14px;margin-top:auto}
+.lib{display:grid;grid-template-columns:64px 1fr;gap:12px;align-items:center;cursor:pointer}
+.lib img{width:64px;height:64px;border-radius:50%;object-fit:cover;border:3px solid var(--accent)}
+.speak.on{background:#3ddc84;color:#05290f}
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" alt=""><h1>Toy Stories</h1><div class="sub">Bedtime stories starring your toys</div></header>
+<main id="main"></main>
+<nav>
+  <button data-tab="make" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l2.5 5.5L20 9l-4 4 1 6-5-3-5 3 1-6-4-4 5.5-.5z"/></svg>New story</button>
+  <button data-tab="lib"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h6a2 2 0 012 2v12a2 2 0 00-2-2H4zM20 5h-6a2 2 0 00-2 2v12a2 2 0 012-2h6z"/></svg>Story shelf</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
+</nav>
+<input type="file" id="inCam" accept="image/*" capture="environment" class="hide">
+<input type="file" id="inGal" accept="image/*" class="hide">
+<script src="../shared/st.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+const KEY = 'toystories_v1';
+let SHELF = []; try { SHELF = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
+const saveShelf = () => { try { localStorage.setItem(KEY, JSON.stringify(SHELF.slice(0, 30))); } catch (e) { SHELF = SHELF.slice(0, 10); try { localStorage.setItem(KEY, JSON.stringify(SHELF)); } catch (e2) {} } };
+let PREF = Object.assign({ kids: '', kind: 'bedtime', len: 'short', lang: 'en' }, ST.set.toys || {});
+const savePref = () => { ST.set.toys = PREF; ST.saveSet(); };
+let tab = 'make', CAST = [], busy = '', BOOK = null, page = 0, reading = false;
+const SYS = `You write warm, funny, imaginative children's stories for UK families, in the style of a great picture book. Stories star the child's own toys as characters with their own personalities. Always gentle and age-appropriate (about 3–9 years): no scary peril, no violence, no meanness that isn't put right, a happy ending. Use British English (mum, colour, biscuits). Short sentences that are lovely to read aloud.`;
+
+function show(t) { tab = t; ST.stopSpeak(); reading = false; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => { BOOK = null; show(b.dataset.tab); });
+function render() { if (BOOK) return renderBook(); ({ make: renderMake, lib: renderLib, settings: renderSettings })[tab](); }
+
+function renderMake() {
+  const opt = (k, list) => `<div class="opts">${list.map(([v, l]) => `<button data-o="${k}" data-v="${v}" class="${PREF[k] === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  let h = `<div class="card"><h2>1. Snap the toys</h2><p class="muted" style="margin:0 0 10px">Line up the toys that should be in tonight's story and take a photo. Add more photos for more toys.</p>
+    <div class="btns"><button class="btn" id="bCam">📷 Photo</button><button class="btn ghost" id="bGal">🖼️ Gallery</button></div>
+    ${busy ? `<div class="row" style="margin-top:12px"><span class="spin"></span><b>${esc(busy)}</b></div>` : ''}</div>`;
+  if (CAST.length) h += `<div class="card"><h2>2. Meet the cast</h2><p class="muted small" style="margin:0 0 8px">Change any names – the kids know them best!</p><div class="cast">${CAST.map((t, i) => `<div class="toy"><img src="${t.img}" alt=""><input data-n="${i}" value="${esc(t.name)}" maxlength="18"><button class="x" data-rm="${i}">remove</button></div>`).join('')}</div></div>
+    <div class="card"><h2>3. What kind of story?</h2>
+      ${opt('kind', [['bedtime', '🌙 Sleepy bedtime'], ['adventure', '🗺️ Adventure'], ['funny', '😂 Silly'], ['christmas', '🎄 Christmas']])}
+      <div style="height:10px"></div>${opt('len', [['short', '3 minutes'], ['medium', '6 minutes'], ['long', '10 minutes']])}
+      <div style="height:10px"></div>${opt('lang', [['en', 'English'], ['cy', 'Cymraeg'], ['both', 'English + a bit of Welsh']])}
+      <label class="f" style="margin-top:12px">Who's it for? (optional – they can be in the story)<input id="kids" value="${esc(PREF.kids)}" placeholder="e.g. Harry and Millie" style="font-family:inherit"></label>
+      <label class="f" style="margin-top:10px">Anything to include? (optional)<input id="idea" placeholder="e.g. a trip to the moon, losing a tooth" style="font-family:inherit"></label></div>
+    <button class="btn full" id="bWrite" ${busy ? 'disabled' : ''}>✨ Write tonight's story</button>`;
+  $('#main').innerHTML = h;
+  $('#bCam').onclick = () => $('#inCam').click(); $('#bGal').onclick = () => $('#inGal').click();
+  document.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { PREF[b.dataset.o] = b.dataset.v; savePref(); renderMake(); });
+  document.querySelectorAll('[data-n]').forEach(i => i.oninput = () => CAST[+i.dataset.n].name = i.value);
+  document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { CAST.splice(+b.dataset.rm, 1); renderMake(); });
+  if ($('#kids')) $('#kids').oninput = e => { PREF.kids = e.target.value; savePref(); };
+  if ($('#bWrite')) $('#bWrite').onclick = () => write($('#idea').value.trim());
+}
+async function addPhoto(file) {
+  let img; try { img = await ST.loadImg(file); } catch (e) { toast(e.message); return; }
+  const s = ST.shrink(img, 1280); const full = await ST.loadImg(s.url);
+  busy = 'Meeting your toys…'; renderMake();
+  try {
+    const r = await ST.gemini(SYS, [ST.imgPart(s.b64), { text: `Find each toy or soft toy in this photo (up to 6). For each give "kind" (what it is, e.g. "brown teddy bear", "red racing car", "dinosaur"), "name" (a fun name if it doesn't obviously have one, e.g. "Captain Fluff"), "personality" (3–6 words, e.g. "brave but scared of the dark"), and "box_2d" [ymin,xmin,ymax,xmax] 0–1000.
+JSON: {"toys":[...]}` }]);
+    const toys = (r.toys || []).filter(t => Array.isArray(t.box_2d)).slice(0, 6);
+    toys.forEach(t => CAST.push({ name: t.name || t.kind, kind: t.kind || '', personality: t.personality || '', img: ST.cropBox(full, t.box_2d, 260).toDataURL('image/jpeg', .8) }));
+    if (!toys.length) toast("Couldn't spot any toys – try closer, in good light");
+  } catch (e) { toast(ST.errMsg(e)); }
+  busy = ''; renderMake();
+}
+async function write(idea) {
+  if (!CAST.length) return; busy = 'Writing the story…'; renderMake();
+  const pages = { short: '5–6', medium: '8–10', long: '12–14' }[PREF.len];
+  const lang = { en: 'Write it in English.', cy: 'Write it in Welsh (Cymraeg) suitable for a child at a Welsh-medium primary school, with natural, simple Welsh.', both: 'Write it in English, but sprinkle in a few simple Welsh words or phrases (with the meaning made clear by the story), e.g. "Nos da!" at bedtime.' }[PREF.lang];
+  const kind = { bedtime: 'A calm, cosy bedtime story that slows down towards the end and finishes with everyone falling asleep.', adventure: 'An exciting (never scary) adventure where the toys work together.', funny: 'A really silly, giggly story with funny moments and sound effects.', christmas: 'A magical Christmas story.' }[PREF.kind];
+  try {
+    const r = await ST.gemini(SYS, [{ text: `Characters (the child's own toys): ${CAST.map((t, i) => `${i}: "${t.name}" – ${t.kind}${t.personality ? ', ' + t.personality : ''}`).join('; ')}.
+${PREF.kids ? `The story is for ${PREF.kids}, who can appear in it as themselves.` : ''} ${idea ? 'Include: ' + idea + '.' : ''}
+${kind} ${lang} ${pages} pages, each page 2–4 short sentences. Give every toy a moment to shine.
+JSON: {"title":"","pages":[{"text":"","cast":[indexes of the toys on this page]}],"moral":"one short line, or empty"}` }], { temp: 0.9 });
+    if (!r.pages || !r.pages.length) throw new Error('The story came back empty – try again.');
+    BOOK = { id: 's' + Date.now().toString(36), date: ST.today(), title: r.title || 'A Toy Story', pages: r.pages.map(p => ({ text: p.text, cast: (p.cast || []).filter(i => CAST[i]).slice(0, 2) })), cast: [], lang: PREF.lang, fav: false };
+    // keep smaller pictures on the shelf
+    BOOK.cast = await Promise.all(CAST.map(async t => ({ name: t.name, img: ST.shrink(await ST.loadImg(t.img), 180, .75).url })));
+    SHELF.unshift(BOOK); saveShelf(); page = 0;
+  } catch (e) { toast(ST.errMsg(e)); }
+  busy = ''; render();
+}
+function renderBook() {
+  const b = BOOK, last = b.pages.length; const p = page < last ? b.pages[page] : null;
+  const lang = b.lang === 'cy' ? 'cy' : 'en';
+  $('#main').innerHTML = `<div class="book">${page === 0 ? `<h2>${esc(b.title)}</h2>` : ''}
+    ${p ? `<div class="pics">${(p.cast.length ? p.cast : [0]).map(i => b.cast[i] ? `<img src="${b.cast[i].img}" alt="${esc(b.cast[i].name)}">` : '').join('')}</div><p>${esc(p.text)}</p>`
+      : `<div class="pics">${b.cast.map(c => `<img src="${c.img}" alt="${esc(c.name)}" style="width:min(28%,120px)">`).join('')}</div><h2>${lang === 'cy' ? 'Y Diwedd' : 'The End'}</h2><p style="text-align:center">${b.lang === 'cy' ? 'Nos da!' : 'Night night!'} 🌙</p>`}
+    <div class="pg">${p ? `Page ${page + 1} of ${last}` : ''}</div></div>
+    <div class="btns" style="margin-top:12px"><button class="btn ghost" id="bPrev" ${page === 0 ? 'disabled' : ''}>◀ Back</button><button class="btn" id="bNext">${p ? 'Next ▶' : 'Close'}</button></div>
+    <button class="btn ghost full speak ${reading ? 'on' : ''}" style="margin-top:10px" id="bRead">${reading ? '⏸ Stop reading' : '🔊 Read it to me'}</button>`;
+  $('#bPrev').onclick = () => { page = Math.max(0, page - 1); readPage(); renderBook(); };
+  $('#bNext').onclick = () => { if (!p) { BOOK = null; reading = false; ST.stopSpeak(); show('lib'); return; } page++; readPage(); renderBook(); };
+  $('#bRead').onclick = () => { reading = !reading; if (reading) { if (b.lang === 'cy' && !ST.hasVoice('cy')) { reading = false; toast("This phone has no Welsh voice – you'll have to be the narrator!"); return; } readPage(); } else ST.stopSpeak(); renderBook(); };
+}
+function readPage() {
+  if (!reading || !BOOK) return; const p = BOOK.pages[page];
+  if (!p) { ST.speak(BOOK.lang === 'cy' ? 'Y diwedd. Nos da!' : 'The end. Night night!', BOOK.lang === 'cy' ? 'cy' : 'en'); reading = false; return; }
+  const t = (page === 0 ? BOOK.title + '. ' : '') + p.text;
+  ST.speak(t, BOOK.lang === 'cy' ? 'cy' : 'en', { rate: PREF.kind === 'bedtime' ? .85 : .95, onend: () => { if (reading && BOOK && page < BOOK.pages.length) { setTimeout(() => { if (!reading) return; page++; renderBook(); readPage(); }, 900); } } });
+}
+function renderLib() {
+  let h = `<div class="card"><h2>Story shelf</h2><p class="muted small" style="margin:0">Every story you've made, ready to read again.</p></div>`;
+  if (!SHELF.length) h += `<div class="card muted">No stories yet – snap some toys on the New story tab.</div>`;
+  SHELF.forEach(s => h += `<div class="card lib" data-id="${s.id}"><img src="${s.cast[0] ? s.cast[0].img : 'icon-192.png'}" alt=""><div><b>${esc(s.title)}</b><div class="small muted">${esc(s.cast.map(c => c.name).join(', '))} · ${esc(s.date)}</div></div></div>`);
+  $('#main').innerHTML = h;
+  document.querySelectorAll('.lib').forEach(c => c.onclick = () => { BOOK = SHELF.find(s => s.id === c.dataset.id); page = 0; render(); window.scrollTo(0, 0); });
+}
+function renderSettings() {
+  $('#main').innerHTML = ST.keyCard() + `<div class="card"><h2>Reading aloud</h2><p class="muted small">Uses your phone's own voices. ${ST.hasVoice('cy') ? 'A Welsh voice is available ✓' : 'No Welsh voice on this phone, so Welsh stories are for reading yourself.'}</p>
+    <button class="btn ghost full" id="tVoice">🔊 Test the voice</button></div>
+    <div class="card"><h2>Story shelf</h2><p class="muted small">${SHELF.length} stor${SHELF.length === 1 ? 'y' : 'ies'} saved on this phone.</p><button class="btn ghost full" id="clr">Clear the shelf</button></div>`;
+  ST.bindKeyCard(renderSettings);
+  $('#tVoice').onclick = () => { if (!ST.speak('Once upon a time, in a cosy little bedroom, the toys were wide awake.')) toast('No voice available'); };
+  $('#clr').onclick = e => { if (e.target.dataset.sure) { SHELF = []; saveShelf(); renderSettings(); } else { e.target.dataset.sure = 1; e.target.textContent = 'Tap again to clear'; } };
+}
+const onPick = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) addPhoto(f); };
+$('#inCam').onchange = onPick; $('#inGal').onchange = onPick;
+show('make');
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#123a3a">
+<title>Sticker Maker</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#0f2b2b;--card:#16393a;--card2:#1e4a4b;--line:#2c6264;--ink:#effcfb;--muted:#a6d2cf;--accent:#ffd23f;--accent-ink:#2e2400;--nav:#0a1f1f}
+.chk{background:repeating-conic-gradient(#244f50 0 25%,#1b4243 0 50%) 0 0/18px 18px}
+.sticks{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.stk{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:6px;align-items:center}
+.stk canvas{width:100%;aspect-ratio:1;object-fit:contain;border-radius:8px}
+.stk .row{justify-content:space-between;width:100%}
+.stk .n{font-weight:700;min-width:2ch;text-align:center}
+.mini{min-height:36px;min-width:36px;padding:0;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:700 18px system-ui;cursor:pointer}
+.sheet{background:#fff;border-radius:6px;margin-top:12px;box-shadow:0 6px 24px rgba(0,0,0,.4)}
+.sheet img{display:block;width:100%}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0}
+.seg button{border:1px solid var(--line);background:var(--card2);color:var(--ink);border-radius:10px;min-height:44px;font:600 15px system-ui;cursor:pointer}
+.seg button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.tag.picked{background:#2fd27a;border-color:#2fd27a;color:#032}
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" alt=""><h1>Sticker Maker</h1><div class="sub" id="hdr"></div></header>
+<main id="main"></main>
+<nav>
+  <button data-tab="make" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Make</button>
+  <button data-tab="sheet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="10" cy="9" r="2.5"/><circle cx="14" cy="15" r="2.5"/></svg>Sheet</button>
+</nav>
+<input type="file" id="inCam" accept="image/*" capture="environment" class="hide">
+<input type="file" id="inGal" accept="image/*" class="hide">
+<script src="../shared/st.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+let tab = 'make', PH = null, STK = [], size = 'M';
+const SIZES = { S: 40, M: 60, L: 80 }; // sticker height in mm
+
+/* ---------- cutting things out ---------- */
+async function maskToCut(img, o) {
+  // Gemini gives a mask (PNG) for the box; threshold it and cut the photo with it
+  const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height, b = o.box_2d;
+  const x0 = Math.floor(b[1] / 1000 * W), y0 = Math.floor(b[0] / 1000 * H), x1 = Math.ceil(b[3] / 1000 * W), y1 = Math.ceil(b[2] / 1000 * H), w = x1 - x0, h = y1 - y0;
+  if (w < 8 || h < 8) return null;
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, x0, y0, w, h, 0, 0, w, h);
+  const id = g.getImageData(0, 0, w, h);
+  if (o.mask && /^data:image\//.test(o.mask)) {
+    try { const m = await ST.loadImg(o.mask); const mc = document.createElement('canvas'); mc.width = w; mc.height = h; const mg = mc.getContext('2d', { willReadFrequently: true }); mg.drawImage(m, 0, 0, w, h); const md = mg.getImageData(0, 0, w, h).data;
+      let on = 0; for (let i = 0; i < w * h; i++) { const a = md[i * 4] > 127 ? 255 : 0; id.data[i * 4 + 3] = a; if (a) on++; }
+      if (on > w * h * .05) { g.putImageData(id, 0, 0); return tidy(c); } } catch (e) {}
+  }
+  return bgRemove(c);
+}
+function bgRemove(c) {
+  // fallback: the background is whatever touches the edges of the box and looks like the edges
+  const w = c.width, h = c.height, g = c.getContext('2d', { willReadFrequently: true }), id = g.getImageData(0, 0, w, h), d = id.data;
+  const edge = []; for (let x = 0; x < w; x += 2) edge.push(x, (h - 1) * w + x); for (let y = 0; y < h; y += 2) edge.push(y * w, y * w + w - 1);
+  const med = k => { const a = edge.map(i => d[i * 4 + k]).sort((p, q) => p - q); return a[a.length >> 1]; }; const bg = [med(0), med(1), med(2)];
+  const dist = i => Math.hypot(d[i * 4] - bg[0], d[i * 4 + 1] - bg[1], d[i * 4 + 2] - bg[2]);
+  const seen = new Uint8Array(w * h), st = []; edge.forEach(i => { if (dist(i) < 60) st.push(i); });
+  while (st.length) { const j = st.pop(); if (seen[j]) continue; seen[j] = 1; const x = j % w; for (const k of [x > 0 ? j - 1 : -1, x < w - 1 ? j + 1 : -1, j - w, j + w]) if (k >= 0 && k < w * h && !seen[k] && dist(k) < 48) st.push(k); }
+  for (let i = 0; i < w * h; i++) if (seen[i]) d[i * 4 + 3] = 0;
+  g.putImageData(id, 0, 0); return tidy(c);
+}
+function tidy(c) {
+  // keep the biggest piece, fill its holes, trim to size
+  const w = c.width, h = c.height, g = c.getContext('2d', { willReadFrequently: true }), id = g.getImageData(0, 0, w, h), d = id.data;
+  const on = new Uint8Array(w * h); for (let i = 0; i < w * h; i++) on[i] = d[i * 4 + 3] > 127;
+  const lab = new Int32Array(w * h), sizes = [0], st = []; let n = 0;
+  for (let i = 0; i < w * h; i++) if (on[i] && !lab[i]) { n++; let s = 0; st.push(i); lab[i] = n; while (st.length) { const j = st.pop(); s++; const x = j % w; for (const k of [x > 0 ? j - 1 : -1, x < w - 1 ? j + 1 : -1, j - w, j + w]) if (k >= 0 && k < w * h && on[k] && !lab[k]) { lab[k] = n; st.push(k); } } sizes.push(s); }
+  if (!n) return null; const big = Math.max(...sizes);
+  for (let i = 0; i < w * h; i++) on[i] = on[i] && sizes[lab[i]] >= big * .08 ? 1 : 0;
+  const out = new Uint8Array(w * h); for (let x = 0; x < w; x++) st.push(x, (h - 1) * w + x); for (let y = 0; y < h; y++) st.push(y * w, y * w + w - 1);
+  while (st.length) { const j = st.pop(); if (out[j] || on[j]) continue; out[j] = 1; const x = j % w; if (x > 0) st.push(j - 1); if (x < w - 1) st.push(j + 1); if (j >= w) st.push(j - w); if (j < w * h - w) st.push(j + w); }
+  let bx0 = w, by0 = h, bx1 = -1, by1 = -1;
+  for (let i = 0; i < w * h; i++) { const keep = !out[i]; d[i * 4 + 3] = keep ? 255 : 0; if (keep) { const x = i % w, y = (i / w) | 0; if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; } }
+  if (bx1 < 0) return null; g.putImageData(id, 0, 0);
+  const t = document.createElement('canvas'); t.width = bx1 - bx0 + 1; t.height = by1 - by0 + 1; t.getContext('2d').drawImage(c, bx0, by0, t.width, t.height, 0, 0, t.width, t.height); return t;
+}
+function roundCut(img, r = .08) { const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height, s = Math.min(1, 1600 / Math.max(W, H)); const c = document.createElement('canvas'); c.width = W * s; c.height = H * s; const g = c.getContext('2d'); g.beginPath(); g.roundRect(0, 0, c.width, c.height, Math.min(c.width, c.height) * r); g.clip(); g.drawImage(img, 0, 0, c.width, c.height); return c; }
+function hasAlpha(img) { const c = document.createElement('canvas'); c.width = 64; c.height = 64; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, 64, 64); const d = g.getImageData(0, 0, 64, 64).data; let t = 0; for (let i = 3; i < d.length; i += 4) if (d[i] < 20) t++; return t > 200; }
+
+/* ---------- sticker look: white border with a light cut line inside it (cut anywhere near it and it still looks right) ---------- */
+function silhouette(src, color) { const c = document.createElement('canvas'); c.width = src.width; c.height = src.height; const g = c.getContext('2d'); g.drawImage(src, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = color; g.fillRect(0, 0, c.width, c.height); return c; }
+function stickerArt(cut, hPx) {
+  const sc = hPx / cut.height, w = cut.width * sc, h = hPx, R = Math.round(hPx * .075 + 12), rc = Math.round(R * .55);
+  const c = document.createElement('canvas'); c.width = Math.ceil(w + R * 2 + 4); c.height = Math.ceil(h + R * 2 + 4); const g = c.getContext('2d');
+  const white = silhouette(cut, '#fff'), grey = silhouette(cut, '#c9c9c9');
+  const ring = (s, r) => { for (let a = 0; a < 32; a++) { const t = a / 32 * Math.PI * 2; g.drawImage(s, R + 2 + Math.cos(t) * r, R + 2 + Math.sin(t) * r, w, h); } };
+  g.shadowColor = 'rgba(0,0,0,.18)'; g.shadowBlur = 6; ring(white, R); g.shadowColor = 'transparent';
+  ring(grey, rc + 3); ring(white, rc);
+  g.drawImage(cut, R + 2, R + 2, w, h); return c;
+}
+function buildSheet() {
+  const DPI = 300 / 25.4, W = 2480, H = 3508, M = Math.round(10 * DPI), GAP = Math.round(5 * DPI);
+  const items = []; STK.forEach(s => { for (let i = 0; i < s.n; i++) items.push(s); });
+  const arts = new Map(); STK.forEach(s => arts.set(s, stickerArt(s.cut, SIZES[size] * DPI)));
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+  let x = M, y = M, rowH = 0, placed = 0;
+  for (const s of items) { const a = arts.get(s); let aw = a.width, ah = a.height; if (aw > W - 2 * M) { const k = (W - 2 * M) / aw; aw *= k; ah *= k; }
+    if (x + aw > W - M) { x = M; y += rowH + GAP; rowH = 0; } if (y + ah > H - M) break;
+    g.drawImage(a, x, y, aw, ah); x += aw + GAP; rowH = Math.max(rowH, ah); placed++; }
+  return { c, placed, total: items.length };
+}
+
+/* ---------- screens ---------- */
+function show(t) { tab = t; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.tab));
+function render() { const n = STK.reduce((a, s) => a + s.n, 0); $('#hdr').textContent = n ? `${n} on the sheet` : ''; tab === 'make' ? renderMake() : renderSheet(); }
+function renderMake() {
+  let h = '';
+  if (!PH) {
+    h = `<div class="card"><h2>Make stickers</h2><p class="muted">Snap a toy, the dog, a drawing or anything at all. Tap what you want and it's cut out as a sticker with a white border, ready to print on sticker paper.</p>
+      <div class="btns"><button class="btn" id="bCam">📷 Photo</button><button class="btn ghost" id="bGal">🖼️ Gallery</button></div>
+      <button class="btn ghost full" style="margin-top:10px" id="bLib">🎨 From the art library</button></div>
+      ${STK.length ? `<button class="btn full" id="bGo">🖨️ See the sticker sheet (${STK.length})</button>` : ''}`;
+  } else {
+    h = ST.photoHTML(PH.url, PH.objs.map(o => ({ ...o, label: (o.picked ? '✓ ' : '') + o.label })), -1, { busy: PH.busy });
+    if (PH.err) h += `<div class="card" style="color:#ff9a8f">${esc(PH.err)}</div>`;
+    if (!PH.busy) h += `<p class="muted small" style="margin:8px 2px">Tap the things you want as stickers.${PH.objs.length ? '' : ' Nothing found – try the whole photo instead.'}</p>
+      <button class="btn full" id="bAdd">➕ Make ${PH.objs.filter(o => o.picked).length || ''} sticker${PH.objs.filter(o => o.picked).length === 1 ? '' : 's'}</button>
+      <div class="btns" style="margin-top:10px"><button class="btn ghost" id="bWhole">🖼️ Whole photo</button><button class="btn ghost" id="bNew">📷 New photo</button></div>`;
+  }
+  $('#main').innerHTML = h;
+  const b = id => $(id);
+  if (b('#bCam')) b('#bCam').onclick = () => $('#inCam').click(); if (b('#bGal')) b('#bGal').onclick = () => $('#inGal').click();
+  if (b('#bLib')) b('#bLib').onclick = async () => { const im = await ST.pickFromLibrary(); if (!im) return; STK.push({ cut: hasAlpha(im) ? tidy(roundCut(im, 0)) || roundCut(im) : roundCut(im), n: 1, name: im.title || 'Picture' }); toast('Added'); render(); };
+  if (b('#bGo')) b('#bGo').onclick = () => show('sheet');
+  if (!PH) return;
+  ST.bindPhoto(i => { PH.objs[i].picked = !PH.objs[i].picked; renderMake(); }, null);
+  if (b('#bAdd')) b('#bAdd').onclick = addPicked;
+  if (b('#bWhole')) b('#bWhole').onclick = () => { STK.push({ cut: roundCut(PH.img), n: 1, name: 'Photo' }); toast('Added the whole photo'); PH = null; show('sheet'); };
+  if (b('#bNew')) b('#bNew').onclick = () => { PH = null; renderMake(); };
+}
+async function newPhoto(file) {
+  let img; try { img = await ST.loadImg(file); } catch (e) { toast(e.message); return; }
+  const s = ST.shrink(img, 1600, .9); const full = await ST.loadImg(s.url);
+  PH = { img: full, url: s.url, b64: ST.shrink(full, 1024).b64, objs: [], busy: 'Finding things to cut out…', err: '' }; show('make');
+  try {
+    const r = await ST.gemini(`You find objects in photos so they can be cut out as stickers.`, [ST.imgPart(PH.b64), { text: `Give segmentation masks for up to 8 distinct things in this photo that would make good stickers (toys, pets, people, characters, drawings, food, objects). Skip background, floors, walls and furniture.
+Output a JSON list where each entry has "label" (1–3 words), "box_2d" [ymin, xmin, ymax, xmax] 0–1000, and "mask" (the segmentation mask as a base64 PNG, as data:image/png;base64,...).` }]);
+    const list = Array.isArray(r) ? r : (r.items || r.objects || r.masks || []);
+    PH.objs = list.filter(o => o && Array.isArray(o.box_2d) && o.box_2d.length === 4).slice(0, 10).map(o => ({ label: o.label || 'Thing', box_2d: o.box_2d, mask: o.mask || '', picked: false }));
+    if (PH.objs.length === 1) PH.objs[0].picked = true;
+  } catch (e) { PH.err = ST.errMsg(e); }
+  PH.busy = ''; if (tab === 'make') renderMake();
+}
+async function addPicked() {
+  const pick = PH.objs.filter(o => o.picked); if (!pick.length) { toast('Tap something in the photo first'); return; }
+  PH.busy = 'Cutting out…'; renderMake(); let ok = 0;
+  for (const o of pick) { const cut = await maskToCut(PH.img, o); if (cut) { STK.push({ cut, n: 1, name: o.label }); ok++; } }
+  PH.busy = ''; toast(ok ? `${ok} sticker${ok > 1 ? 's' : ''} made` : "Couldn't cut that out – try the whole photo");
+  if (ok) { PH = null; show('sheet'); } else renderMake();
+}
+function renderSheet() {
+  if (!STK.length) { $('#main').innerHTML = `<div class="card muted">No stickers yet. Make some on the Make tab.</div>`; return; }
+  const sh = buildSheet(); SHEET = sh.c;
+  $('#main').innerHTML = `<div class="card"><h2>Your stickers</h2><div class="sticks">${STK.map((s, i) => `<div class="stk"><canvas class="chk" data-p="${i}" width="200" height="200"></canvas><div class="small">${esc(s.name)}</div><div class="row"><button class="mini" data-m="${i}">−</button><span class="n">${s.n}</span><button class="mini" data-pl="${i}">+</button></div></div>`).join('')}</div>
+    <div class="seg">${Object.keys(SIZES).map(k => `<button data-s="${k}" class="${k === size ? 'on' : ''}">${{ S: 'Small', M: 'Medium', L: 'Large' }[k]} · ${SIZES[k] / 10}cm</button>`).join('')}</div></div>
+    <div class="sheet"><img src="${sh.c.toDataURL('image/jpeg', .8)}" alt="Sticker sheet"></div>
+    ${sh.placed < sh.total ? `<p class="small" style="color:#ffd27a">Only ${sh.placed} of ${sh.total} fit on one A4 sheet – make them smaller or print twice.</p>` : ''}
+    <div class="btns" style="margin-top:12px"><button class="btn" id="bPrint">🖨️ Print</button><button class="btn ghost" id="bSave">💾 Save</button></div>
+    <p class="muted small">Print on A4 sticker paper at 100% (no "fit to page"). Cut along the faint grey line – the white border runs past it, so it still looks neat if your cut wanders.</p>`;
+  STK.forEach((s, i) => { const cv = document.querySelector(`[data-p="${i}"]`), g = cv.getContext('2d'), k = Math.min(180 / s.cut.width, 180 / s.cut.height); g.drawImage(s.cut, (200 - s.cut.width * k) / 2, (200 - s.cut.height * k) / 2, s.cut.width * k, s.cut.height * k); });
+  document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { const s = STK[+b.dataset.m]; s.n--; if (s.n <= 0) STK.splice(+b.dataset.m, 1); render(); });
+  document.querySelectorAll('[data-pl]').forEach(b => b.onclick = () => { STK[+b.dataset.pl].n++; render(); });
+  document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { size = b.dataset.s; render(); });
+  $('#bPrint').onclick = () => ST.printImage(SHEET.toDataURL('image/png'));
+  $('#bSave').onclick = () => ST.download(SHEET.toDataURL('image/png'), 'stickers-' + ST.today() + '.png');
+}
+let SHEET = null;
+const onPick = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) newPhoto(f); };
+$('#inCam').onchange = onPick; $('#inGal').onchange = onPick;
+show('make');
+}
+</script>
+</body>
+</html>

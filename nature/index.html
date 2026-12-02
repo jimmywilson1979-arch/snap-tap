@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#143222">
+<title>Nature Spotter</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#10281c;--card:#183a29;--card2:#214b36;--line:#2f6248;--ink:#f1fbf4;--muted:#a9d1b8;--accent:#9be15d;--accent-ink:#12300a;--nav:#0b1d14}
+.big{font-size:28px;font-weight:800;line-height:1.1}
+.cy{font-size:20px;color:var(--accent);font-weight:700}
+.safety{background:#4a1d12;border:1px solid #a3452a;border-radius:12px;padding:10px 12px;margin-top:10px;font-weight:600}
+.facts li{margin:6px 0}
+.spotted{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px}
+.sp{background:var(--card2);border-radius:12px;padding:6px;text-align:center;font-size:13px;cursor:pointer;border:0;color:var(--ink)}
+.sp img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:50%;border:3px solid var(--accent)}
+.sp b{display:block;font-size:14px;line-height:1.2;margin-top:4px}
+.badges{display:flex;flex-wrap:wrap;gap:8px}
+.badge{background:var(--card2);border:2px solid var(--line);border-radius:14px;padding:8px 10px;text-align:center;font-size:13px;min-width:86px}
+.badge.got{border-color:var(--accent);background:#2b5a2f}
+.badge .e{font-size:26px;display:block}
+.badge.no{opacity:.45}
+.kindh{margin:16px 2px 6px;font-weight:800;color:var(--muted)}
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" alt=""><h1>Nature Spotter</h1><div class="sub" id="hdr"></div></header>
+<main id="main"></main>
+<nav>
+  <button data-tab="spot" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Spot</button>
+  <button data-tab="book"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21c5-3 8-7 8-12a8 8 0 00-16 0c0 5 3 9 8 12z"/><path d="M12 8v6M9 11h6"/></svg>My book</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
+</nav>
+<input type="file" id="inCam" accept="image/*" capture="environment" class="hide">
+<input type="file" id="inGal" accept="image/*" class="hide">
+<script src="../shared/st.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+const KEY = 'naturespot_v1';
+let BOOK = []; try { BOOK = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
+const saveBook = () => { try { localStorage.setItem(KEY, JSON.stringify(BOOK)); } catch (e) { toast('Phone storage is full'); } };
+let tab = 'spot', P = null, place = '';
+const KINDS = { bird: ['🐦', 'Birds'], insect: ['🐞', 'Bugs & creepy-crawlies'], flower: ['🌼', 'Flowers'], tree: ['🌳', 'Trees & leaves'], fungi: ['🍄', 'Mushrooms & fungi'], animal: ['🦊', 'Animals'], water: ['🐟', 'Pond & river life'], other: ['✨', 'Other finds'] };
+const SYS = `You are a friendly naturalist helping children (about 5–11) in Wales and the UK identify wildlife and plants they photograph on walks. Be accurate: if you can't be sure of the exact species, give the best group name (e.g. "a kind of bumblebee") and say so. Give Welsh names where a standard Welsh name exists (Cymdeithas Edward Llwyd style, e.g. robin = robin goch, oak = derwen, daisy = llygad y dydd); if you don't know one, leave it empty rather than inventing. Facts must be true and kid-friendly. SAFETY: never say any mushroom, berry or plant is safe to eat or touch; warn about anything that stings, is poisonous, or should be left alone (nests, baby animals).`;
+const BADGES = [[1, '🌱', 'First spot'], [5, '🔍', '5 spots'], [10, '🏅', '10 spots'], [25, '🏆', '25 spots'], [50, '👑', '50 spots'], ['allk', '🌈', 'One of every kind'], ['cy10', '🐉', '10 Welsh names']];
+
+function show(t) { tab = t; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.tab));
+function render() { $('#hdr').textContent = BOOK.length ? `${BOOK.length} spotted` : ''; ({ spot: renderSpot, book: renderBook, settings: renderSettings })[tab](); }
+
+function renderSpot() {
+  let h = '';
+  if (!P) h = `<div class="card"><h2>What have you found?</h2><p class="muted">Take a photo of a bird, bug, flower, tree, mushroom or animal. Find out what it is – in English and Welsh – and add it to your Spotted book.</p>
+    <div class="btns"><button class="btn" id="bCam">📷 Photo</button><button class="btn ghost" id="bGal">🖼️ Gallery</button></div>
+    <label class="f" style="margin-top:12px">Where are you? (optional, for your book)<input id="place" value="${esc(place)}" placeholder="e.g. Hay Bluff, the garden"></label></div>
+    <div class="card small muted">Get close, keep still and make the thing fill the photo. For birds far away, zoom in. Never pick or touch mushrooms or berries.</div>`;
+  else {
+    h = ST.photoHTML(P.url, P.r && P.r.box_2d ? [{ label: P.r.name_en || '?', box_2d: P.r.box_2d }] : [], 0, { busy: P.busy });
+    if (P.err) h += `<div class="card" style="color:#ff9a8f">${esc(P.err)}</div>`;
+    const r = P.r;
+    if (r && !P.busy) {
+      if (!r.found) h += `<div class="card"><h2>Hmm, I can't see anything to spot</h2><p class="muted">${esc(r.note || 'Try getting closer so it fills the photo.')}</p></div>`;
+      else h += `<div class="card"><div class="small muted">${KINDS[r.kind] ? KINDS[r.kind][0] + ' ' + KINDS[r.kind][1] : ''}</div><div class="big">${esc(r.name_en)}</div>
+        ${r.name_cy ? `<div class="cy">🏴󠁧󠁢󠁷󠁬󠁳󠁿 ${esc(r.name_cy)}</div>` : ''}${r.scientific ? `<div class="small muted"><i>${esc(r.scientific)}</i></div>` : ''}
+        ${r.confidence === 'low' ? '<div style="margin-top:6px"><span class="chip warn">Not 100% sure – a best guess</span></div>' : ''}
+        ${r.safety ? `<div class="safety">⚠️ ${esc(r.safety)}</div>` : ''}
+        <ul class="facts">${(r.facts || []).map(f => `<li>${esc(f)}</li>`).join('')}</ul>
+        ${r.look ? `<p class="small muted" style="margin:0">👀 Look for: ${esc(r.look)}</p>` : ''}
+        <div class="btns" style="margin-top:12px"><button class="btn ghost" id="sEn">🔊 Say it</button><button class="btn ghost" id="sCy" ${r.name_cy ? '' : 'disabled'}>🔊 Dweud e</button></div>
+        ${P.saved ? `<p class="small" style="color:var(--accent);margin:12px 0 0">✓ In your Spotted book</p>` : `<button class="btn full" style="margin-top:12px" id="bAdd">📖 Add to my Spotted book</button>`}</div>`;
+      h += `<div class="btns"><button class="btn ghost" id="bCam">📷 Spot another</button><button class="btn ghost" id="bGal">🖼️ Gallery</button></div>`;
+    }
+  }
+  $('#main').innerHTML = h;
+  const b = id => $(id);
+  if (b('#bCam')) b('#bCam').onclick = () => $('#inCam').click(); if (b('#bGal')) b('#bGal').onclick = () => $('#inGal').click();
+  if (b('#place')) b('#place').oninput = e => place = e.target.value;
+  if (b('#sEn')) b('#sEn').onclick = () => { if (!ST.speak(P.r.name_en + '. ' + (P.r.facts || [])[0], 'en')) toast('No voice on this phone'); };
+  if (b('#sCy')) b('#sCy').onclick = () => { if (!ST.speak(P.r.name_cy, 'cy')) toast('No Welsh voice on this phone – try saying it yourself!'); };
+  if (b('#bAdd')) b('#bAdd').onclick = addToBook;
+}
+async function newPhoto(file) {
+  let img; try { img = await ST.loadImg(file); } catch (e) { toast(e.message); return; }
+  const s = ST.shrink(img, 1280); const full = await ST.loadImg(s.url);
+  P = { url: s.url, full, busy: 'Having a good look…', r: null, err: '', saved: false }; show('spot');
+  try {
+    P.r = await ST.gemini(SYS, [ST.imgPart(s.b64), { text: `What wildlife or plant is the main thing in this photo?
+Give: "found" (true/false), "kind" (one of bird, insect, flower, tree, fungi, animal, water, other), "name_en" (common UK name), "name_cy" (Welsh name or ""), "scientific", "confidence" ("high","medium","low"), "facts" (3 short amazing facts for a 7-year-old), "look" (one thing to look for to tell it apart), "safety" ("" or a short warning), "rarity" ("common","fairly common","rare" in the UK), "box_2d" [ymin,xmin,ymax,xmax] 0–1000 around it, "note" (if not found, a tip).
+JSON: {...}` }]);
+  } catch (e) { P.err = ST.errMsg(e); }
+  P.busy = ''; if (tab === 'spot') renderSpot();
+}
+function addToBook() {
+  const r = P.r, before = new Set(BOOK.map(x => x.name_en.toLowerCase()));
+  const thumb = ST.cropBox(P.full, r.box_2d || [0, 0, 1000, 1000], 220, .15).toDataURL('image/jpeg', .78);
+  BOOK.unshift({ id: 'n' + Date.now().toString(36), date: ST.today(), place: place.trim(), thumb, kind: KINDS[r.kind] ? r.kind : 'other', name_en: r.name_en, name_cy: r.name_cy || '', scientific: r.scientific || '', facts: r.facts || [], rarity: r.rarity || '' });
+  saveBook(); P.saved = true;
+  const nw = earned(); const msg = !before.has(r.name_en.toLowerCase()) ? `New in your book: ${r.name_en}!` : `Spotted again: ${r.name_en}`;
+  toast(nw.length ? `🎉 New badge: ${nw.join(', ')}` : msg); render();
+}
+let had = null;
+function badgeState() {
+  const n = BOOK.length, kinds = new Set(BOOK.map(b => b.kind)), cy = new Set(BOOK.filter(b => b.name_cy).map(b => b.name_cy.toLowerCase())).size;
+  return BADGES.map(([k, e, l]) => ({ e, l, got: k === 'allk' ? Object.keys(KINDS).filter(x => x !== 'other').every(x => kinds.has(x)) : k === 'cy10' ? cy >= 10 : n >= k }));
+}
+function earned() { const now = badgeState(); const prev = had || []; had = now; return now.filter((b, i) => b.got && !(prev[i] && prev[i].got)).map(b => b.l); }
+had = badgeState();
+function renderBook() {
+  const species = new Map(); BOOK.forEach(b => { const k = b.name_en.toLowerCase(); if (!species.has(k)) species.set(k, Object.assign({ n: 0 }, b)); species.get(k).n++; });
+  let h = `<div class="card"><h2>My Spotted book</h2><p class="muted small" style="margin:0 0 10px">${species.size} different thing${species.size === 1 ? '' : 's'} · ${BOOK.length} spot${BOOK.length === 1 ? '' : 's'} altogether</p>
+    <div class="badges">${badgeState().map(b => `<div class="badge ${b.got ? 'got' : 'no'}"><span class="e">${b.e}</span>${esc(b.l)}</div>`).join('')}</div></div>`;
+  if (!BOOK.length) h += `<div class="card muted">Nothing spotted yet – head outside and snap something!</div>`;
+  Object.entries(KINDS).forEach(([k, [e, l]]) => { const list = [...species.values()].filter(s => s.kind === k); if (!list.length) return;
+    h += `<div class="kindh">${e} ${l} (${list.length})</div><div class="spotted">${list.map(s => `<button class="sp" data-id="${s.id}"><img src="${s.thumb}" alt=""><b>${esc(s.name_en)}</b>${s.name_cy ? `<span style="color:var(--accent)">${esc(s.name_cy)}</span>` : ''}${s.n > 1 ? `<div class="muted">×${s.n}</div>` : ''}</button>`).join('')}</div>`; });
+  $('#main').innerHTML = h;
+  document.querySelectorAll('.sp').forEach(b => b.onclick = () => { const s = BOOK.find(x => x.id === b.dataset.id); const all = BOOK.filter(x => x.name_en.toLowerCase() === s.name_en.toLowerCase());
+    $('#main').innerHTML = `<button class="btn ghost sm" id="back" style="margin-top:8px">◀ My book</button><div class="card" style="text-align:center"><img src="${s.thumb}" alt="" style="width:60%;border-radius:50%;border:5px solid var(--accent)"><div class="big" style="margin-top:8px">${esc(s.name_en)}</div>${s.name_cy ? `<div class="cy">${esc(s.name_cy)}</div>` : ''}<div class="small muted"><i>${esc(s.scientific)}</i>${s.rarity ? ' · ' + esc(s.rarity) : ''}</div>
+      <ul class="facts" style="text-align:left">${s.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul><p class="small muted">Spotted ${all.length} time${all.length > 1 ? 's' : ''}: ${all.map(a => esc(a.date + (a.place ? ' at ' + a.place : ''))).join('; ')}</p>
+      <button class="btn ghost full" id="del" style="color:#ff9a8f">Remove from book</button></div>`;
+    $('#back').onclick = renderBook; $('#del').onclick = e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Tap again to remove'; return; } BOOK = BOOK.filter(x => x.id !== s.id); saveBook(); had = badgeState(); render(); }; });
+}
+function renderSettings() {
+  $('#main').innerHTML = ST.keyCard() + `<div class="card"><h2>Voices</h2><p class="muted small">${ST.hasVoice('cy') ? 'A Welsh voice is available on this phone ✓' : 'No Welsh voice on this phone, so Welsh names are shown but not spoken.'}</p></div>
+    <div class="card"><h2>Spotted book</h2><p class="muted small">${BOOK.length} spots saved on this phone.</p><button class="btn ghost full" id="clr">Start a new book</button></div>`;
+  ST.bindKeyCard(renderSettings);
+  $('#clr').onclick = e => { if (e.target.dataset.sure) { BOOK = []; saveBook(); had = badgeState(); render(); } else { e.target.dataset.sure = 1; e.target.textContent = 'Tap again – this clears every spot'; } };
+}
+const onPick = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) newPhoto(f); };
+$('#inCam').onchange = onPick; $('#inGal').onchange = onPick;
+show('spot');
+}
+</script>
+</body>
+</html>

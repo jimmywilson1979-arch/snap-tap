@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1f2a5a">
+<title>Colouring Pages</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#161d3f;--card:#212a57;--card2:#2c376d;--line:#3c4a8a;--ink:#f4f6ff;--muted:#b1bbe6;--accent:#ff6fb1;--accent-ink:#3a0520;--nav:#10152f}
+.page{background:#fff;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.4);margin-top:12px;overflow:hidden}
+.page img{display:block;width:100%}
+input[type=range]{padding:0;accent-color:var(--accent)}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}
+.seg button{border:1px solid var(--line);background:var(--card2);color:var(--ink);border-radius:10px;min-height:44px;font:600 15px system-ui;cursor:pointer}
+.seg button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.busybox{display:flex;gap:10px;align-items:center;font-weight:600;margin-top:12px}
+</style>
+</head>
+<body class="nonav">
+<header><img src="icon-192.png" alt=""><h1>Colouring Pages</h1><div class="sub">Any picture → a page to colour</div></header>
+<main id="main"></main>
+<input type="file" id="inCam" accept="image/*" capture="environment" class="hide">
+<input type="file" id="inGal" accept="image/*" class="hide">
+<script src="../shared/st.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+let SRC = null, LINES = null, AI = null, opt = { detail: 40, thick: 2, title: '', border: true, mode: 'lines' }, busy = '';
+
+/* ---------- photo → line drawing (runs on the phone, free) ---------- */
+function blur(src, W, H, sigma) {
+  const r = Math.ceil(sigma * 3), k = new Float32Array(r * 2 + 1); let s = 0; for (let i = -r; i <= r; i++) { k[i + r] = Math.exp(-i * i / (2 * sigma * sigma)); s += k[i + r]; } k.forEach((v, i) => k[i] = v / s);
+  const tmp = new Float32Array(W * H), out = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let a = 0; for (let i = -r; i <= r; i++) { const xx = Math.min(W - 1, Math.max(0, x + i)); a += src[y * W + xx] * k[i + r]; } tmp[y * W + x] = a; }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let a = 0; for (let i = -r; i <= r; i++) { const yy = Math.min(H - 1, Math.max(0, y + i)); a += tmp[yy * W + x] * k[i + r]; } out[y * W + x] = a; }
+  return out;
+}
+function lineArt(img, detail, thick) {
+  const max = 1400, s = Math.min(1, max / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height));
+  const W = Math.round((img.naturalWidth || img.width) * s), H = Math.round((img.naturalHeight || img.height) * s);
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.drawImage(img, 0, 0, W, H);
+  const d = g.getImageData(0, 0, W, H).data, L = new Float32Array(W * H);
+  for (let i = 0, p = 0; i < L.length; i++, p += 4) L[i] = (0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]) / 255;
+  const base = blur(L, W, H, 0.6 + (100 - detail) / 60);            // smooth away texture first
+  const s1 = 1 + (100 - detail) / 80, g1 = blur(base, W, H, s1), g2 = blur(base, W, H, s1 * 1.6);
+  const thr = 0.003 + (100 - detail) / 100 * 0.012, ink = new Uint8Array(W * H);
+  for (let i = 0; i < ink.length; i++) ink[i] = g1[i] - g2[i] < -thr ? 1 : 0;
+  // remove specks
+  const lab = new Int32Array(W * H), st = []; let n = 0; const sizes = [0];
+  for (let i = 0; i < ink.length; i++) if (ink[i] && !lab[i]) { n++; let c2 = 0; st.push(i); lab[i] = n; while (st.length) { const j = st.pop(); c2++; const x = j % W; for (const k of [j - 1, j + 1, j - W, j + W, j - W - 1, j - W + 1, j + W - 1, j + W + 1]) { if (k < 0 || k >= ink.length) continue; const kx = k % W; if (Math.abs(kx - x) > 1) continue; if (ink[k] && !lab[k]) { lab[k] = n; st.push(k); } } } sizes.push(c2); }
+  const minSize = 12 + (100 - detail) * 0.6;
+  for (let i = 0; i < ink.length; i++) if (ink[i] && sizes[lab[i]] < minSize) ink[i] = 0;
+  // thicken
+  let cur = ink; for (let t = 1; t < thick; t++) { const nx = cur.slice(); for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; if (!cur[i] && (cur[i - 1] || cur[i + 1] || cur[i - W] || cur[i + W])) nx[i] = 1; } cur = nx; }
+  const out = document.createElement('canvas'); out.width = W; out.height = H; const og = out.getContext('2d'); const od = og.createImageData(W, H);
+  for (let i = 0, p = 0; i < cur.length; i++, p += 4) { const v = cur[i] ? 20 : 255; od.data[p] = od.data[p + 1] = od.data[p + 2] = v; od.data[p + 3] = 255; }
+  og.putImageData(od, 0, 0); return out;
+}
+/* optional: Gemini's image model draws a cleaner cartoon outline (needs a key with image access) */
+async function aiLines() {
+  const key = ST.keyInfo().key; if (!key) throw new Error('Add your Gemini key in Settings first.');
+  const s = ST.shrink(SRC, 1024, .9);
+  for (const model of ['gemini-2.5-flash-image', 'gemini-2.5-flash-image-preview', 'gemini-2.0-flash-preview-image-generation']) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ contents: [{ role: 'user', parts: [ST.imgPart(s.b64), { text: 'Redraw this picture as a children\'s colouring-book page: clean, bold black outlines only, on a pure white background. No shading, no grey, no colour, no text. Keep the same subject and layout, simplify small details so a child can colour it in.' }] }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'] } }) });
+    if (!r.ok) { if ([400, 403, 404, 429].includes(r.status)) continue; throw new Error('Gemini error ' + r.status); }
+    const d = await r.json(); const part = ((d.candidates || [])[0]?.content?.parts || []).find(p => p.inlineData);
+    if (part) return ST.loadImg('data:' + (part.inlineData.mimeType || 'image/png') + ';base64,' + part.inlineData.data);
+  }
+  throw new Error("Your Gemini key can't make pictures (that needs image access). The free drawing version still works.");
+}
+/* compose the A4 page */
+function pageCanvas() {
+  const art = opt.mode === 'ai' && AI ? AI : LINES; if (!art) return null;
+  const W = 2480, H = 3508, M = 150, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+  let top = M; if (opt.title) { g.fillStyle = '#111'; g.font = '700 130px "Comic Sans MS", "Chalkboard SE", system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'top'; let t = opt.title; while (g.measureText(t).width > W - 2 * M && t.length > 3) t = t.slice(0, -1); g.fillText(t, W / 2, M); top = M + 200; }
+  if (opt.border) { g.strokeStyle = '#111'; g.lineWidth = 14; g.beginPath(); g.roundRect(M - 40, top - 40, W - 2 * M + 80, H - top - M + 80, 60); g.stroke(); }
+  const aw = W - 2 * M - 40, ah = H - top - M - 40, sc = Math.min(aw / art.width, ah / art.height);
+  const dw = art.width * sc, dh = art.height * sc; g.imageSmoothingQuality = 'high'; g.drawImage(art, (W - dw) / 2, top + (ah - dh) / 2 + 20, dw, dh);
+  return c;
+}
+
+/* ---------- screens ---------- */
+function home() {
+  $('#main').innerHTML = `<div class="card"><h2>Make a colouring page</h2><p class="muted">Turn a photo – the dog, the house, a toy, a day out – or a picture from your art library into a page ready to print and colour.</p>
+    <div class="btns"><button class="btn" id="bCam">📷 Photo</button><button class="btn ghost" id="bGal">🖼️ Gallery</button></div>
+    <button class="btn ghost full" style="margin-top:10px" id="bLib">🎨 Pick from the art library</button></div>
+    <div class="card small muted">Tip: photos with one clear subject and a plain background make the best pages. Pictures from the art library (animals, dinosaurs, space, Christmas, Pip…) work brilliantly.</div>`;
+  $('#bCam').onclick = () => $('#inCam').click(); $('#bGal').onclick = () => $('#inGal').click();
+  $('#bLib').onclick = async () => { const im = await ST.pickFromLibrary(['Animals', 'Dinosaurs', 'Space', 'Christmas', 'Kingdom', 'Treasure', 'North Pole', 'Dragon', 'Pip']); if (im) start(im, im.title || ''); };
+}
+async function start(img, title) {
+  SRC = img; AI = null; opt.mode = 'lines'; opt.title = title ? title.replace(/\s*\(.*?\)\s*/g, '').slice(0, 30) : opt.title;
+  busy = 'Drawing the lines…'; edit(); await ST.sleep(30);
+  LINES = lineArt(SRC, opt.detail, opt.thick); busy = ''; edit();
+}
+function edit() {
+  const pg = !busy && pageCanvas();
+  $('#main').innerHTML = `<div class="page">${pg ? `<img src="${pg.toDataURL('image/jpeg', .85)}" alt="Colouring page">` : `<div style="color:#333;padding:30px" class="busybox"><span class="spin"></span>${esc(busy || 'Working…')}</div>`}</div>
+    <div class="btns" style="margin-top:12px"><button class="btn" id="bPrint">🖨️ Print</button><button class="btn ghost" id="bSave">💾 Save</button></div>
+    <div class="card"><div class="seg"><button data-m="lines" class="${opt.mode === 'lines' ? 'on' : ''}">✏️ Drawn lines</button><button data-m="ai" class="${opt.mode === 'ai' ? 'on' : ''}">✨ Cartoon (AI)</button></div>
+      ${opt.mode === 'lines' ? `<label class="f">Detail – more or fewer lines<input type="range" min="0" max="100" id="sDet" value="${opt.detail}"></label>
+      <label class="f" style="margin-top:8px">Line thickness<input type="range" min="1" max="5" id="sThick" value="${opt.thick}"></label>` : `<p class="muted small" style="margin:0">Gemini redraws the picture as a clean cartoon outline. ${AI ? '' : 'Tap the button again if it hasn\'t appeared.'}</p>`}
+      <label class="f" style="margin-top:10px">Title at the top (optional)<input id="sTitle" maxlength="30" value="${esc(opt.title)}" placeholder="e.g. Harry's dinosaur"></label>
+      <label class="row small" style="margin-top:10px"><input type="checkbox" id="sBorder" style="width:auto" ${opt.border ? 'checked' : ''}> Border round the page</label></div>
+    <button class="btn ghost full" id="bNew">↩️ Start again</button>`;
+  $('#bPrint').onclick = () => { const c = pageCanvas(); if (c) ST.printImage(c.toDataURL('image/png')); };
+  $('#bSave').onclick = () => { const c = pageCanvas(); if (c) ST.download(c.toDataURL('image/png'), (opt.title || 'colouring-page').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') + '.png'); };
+  $('#bNew').onclick = home;
+  document.querySelectorAll('[data-m]').forEach(b => b.onclick = async () => { opt.mode = b.dataset.m; if (opt.mode === 'ai' && !AI) { busy = 'Gemini is drawing the cartoon…'; edit(); try { AI = await aiLines(); } catch (e) { toast(e.message); opt.mode = 'lines'; } busy = ''; } edit(); });
+  const re = async () => { busy = 'Drawing the lines…'; edit(); await ST.sleep(30); LINES = lineArt(SRC, opt.detail, opt.thick); busy = ''; edit(); };
+  if ($('#sDet')) { $('#sDet').onchange = e => { opt.detail = +e.target.value; re(); }; $('#sThick').onchange = e => { opt.thick = +e.target.value; re(); }; }
+  $('#sTitle').onchange = e => { opt.title = e.target.value.trim(); edit(); };
+  $('#sBorder').onchange = e => { opt.border = e.target.checked; edit(); };
+}
+const onPick = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) ST.loadImg(f).then(im => start(im, '')).catch(er => toast(er.message)); };
+$('#inCam').onchange = onPick; $('#inGal').onchange = onPick;
+home();
+}
+</script>
+</body>
+</html>

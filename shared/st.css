@@ -44,3 +44,10 @@ nav svg{width:24px;height:24px}
 h2{font-size:18px;margin:0 0 8px}
 a{color:var(--accent)}
 .src a{word-break:break-word}
+.libov{position:fixed;inset:0;background:var(--bg);z-index:60;display:flex;flex-direction:column}
+.libhead{display:flex;justify-content:space-between;align-items:center;padding:calc(10px + env(safe-area-inset-top,0px)) 14px 10px;border-bottom:1px solid var(--line)}
+.libbody{flex:1;overflow-y:auto;padding-bottom:20px}
+.libgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;padding:10px}
+.libit{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px;color:var(--ink,#fff);font:600 12px system-ui;cursor:pointer;display:flex;flex-direction:column;gap:4px;align-items:center}
+.libit img{width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:8px}
+.libit span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-align:center}

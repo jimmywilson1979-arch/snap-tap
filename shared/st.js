@@ -97,3 +97,56 @@ ST.bindPhoto = (onTag, onPoint) => { const p = ST.$('#stPic'); if (!p) return; p
 
 ST.copy = async t => { try { await navigator.clipboard.writeText(t); ST.toast('Copied'); } catch (e) { ST.toast("Couldn't copy – press and hold the text instead"); } };
 })();
+
+/* ---------- extra helpers (batch 1) ---------- */
+(function(){
+const ST = window.ST;
+/* crop part of an image/canvas given a Gemini box [ymin,xmin,ymax,xmax] 0-1000; returns a square canvas */
+ST.cropBox = (src, box, size = 240, pad = .1, square = true) => {
+  const W = src.naturalWidth || src.width, H = src.naturalHeight || src.height;
+  let [y0, x0, y1, x1] = box || [0, 0, 1000, 1000]; let x = x0 / 1000 * W, y = y0 / 1000 * H, w = (x1 - x0) / 1000 * W, h = (y1 - y0) / 1000 * H;
+  x -= w * pad; y -= h * pad; w *= 1 + 2 * pad; h *= 1 + 2 * pad;
+  if (square) { const s = Math.max(w, h); x += (w - s) / 2; y += (h - s) / 2; w = h = s; }
+  x = Math.max(0, x); y = Math.max(0, y); w = Math.min(w, W - x); h = Math.min(h, H - y);
+  const sc = size / Math.max(w, h), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * sc)); c.height = Math.max(1, Math.round(h * sc));
+  c.getContext('2d').drawImage(src, x, y, w, h, 0, 0, c.width, c.height); return c;
+};
+/* read aloud. lang 'en' or 'cy'. Returns false if no voice for that language */
+ST.voices = () => (window.speechSynthesis ? speechSynthesis.getVoices() : []);
+ST.hasVoice = lang => ST.voices().some(v => v.lang.toLowerCase().startsWith(lang));
+ST.speak = (text, lang = 'en', { rate = .95, onend } = {}) => {
+  if (!window.speechSynthesis) return false; speechSynthesis.cancel();
+  const vs = ST.voices().filter(v => v.lang.toLowerCase().startsWith(lang));
+  if (lang === 'cy' && !vs.length) return false;
+  const u = new SpeechSynthesisUtterance(text); const pref = vs.find(v => /en-GB/i.test(v.lang) && /female|libby|sonia|serena|kate|google uk english female/i.test(v.name)) || vs.find(v => /en-GB/i.test(v.lang)) || vs[0];
+  if (pref) u.voice = pref; u.lang = pref ? pref.lang : (lang === 'cy' ? 'cy-GB' : 'en-GB'); u.rate = rate; if (onend) u.onend = onend; speechSynthesis.speak(u); return true;
+};
+ST.stopSpeak = () => { try { speechSynthesis.cancel(); } catch (e) {} };
+if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => {};
+/* James's art library (same site) – pick a picture */
+const LIB = 'https://jimmywilson1979-arch.github.io/art-library/';
+let LIBDATA = null;
+ST.library = async () => { if (LIBDATA) return LIBDATA; const r = await fetch(LIB + 'library.json'); LIBDATA = await r.json(); LIBDATA.base = LIB; return LIBDATA; };
+/* opens a full-screen picker; resolves with an Image (crossOrigin ok) or null. only: array of collection titles to show (optional) */
+ST.pickFromLibrary = (only) => new Promise(async done => {
+  const ov = document.createElement('div'); ov.className = 'libov';
+  ov.innerHTML = `<div class="libhead"><b>Pick a picture</b><button class="btn ghost sm" data-x>Close</button></div><div class="libbody"><div class="muted" style="padding:16px">Loading the art library…</div></div>`;
+  document.body.appendChild(ov); const close = v => { ov.remove(); done(v); };
+  ov.querySelector('[data-x]').onclick = () => close(null);
+  let d; try { d = await ST.library(); } catch (e) { ov.querySelector('.libbody').innerHTML = '<p style="padding:16px">Couldn\'t load the art library – check your signal.</p>'; return; }
+  const cols = d.collections.filter(c => Array.isArray(c.items) && (!only || only.some(o => c.title.toLowerCase().includes(o.toLowerCase()))));
+  const showCol = i => { const c = cols[i]; ov.querySelector('.libbody').innerHTML = `<button class="btn ghost sm" data-back style="margin:10px">◀ All collections</button><div class="libgrid">${c.items.filter(it => /\.(webp|png|jpe?g|svg)$/i.test(it.file)).map(it => `<button class="libit" data-f="${ST.esc(it.file)}"><img loading="lazy" src="${LIB + it.file}" alt=""><span>${ST.esc(it.name)}</span></button>`).join('')}</div>`;
+    ov.querySelector('[data-back]').onclick = showAll; ov.querySelectorAll('.libit').forEach(b => b.onclick = async () => { b.style.opacity = .5; try { const im = await ST.loadImg(LIB + b.dataset.f); im.dataset = im.dataset || {}; im.title = b.querySelector('span').textContent; close(im); } catch (e) { ST.toast("Couldn't open that picture"); b.style.opacity = 1; } }); };
+  const showAll = () => { ov.querySelector('.libbody').innerHTML = `<div class="libgrid">${cols.map((c, i) => { const f = c.items.find(it => /\.(webp|png|jpe?g)$/i.test(it.file)); return `<button class="libit" data-c="${i}">${f ? `<img loading="lazy" src="${LIB + f.file}" alt="">` : ''}<span>${ST.esc(c.title)} (${c.items.length})</span></button>`; }).join('')}</div>`; ov.querySelectorAll('[data-c]').forEach(b => b.onclick = () => showCol(+b.dataset.c)); };
+  showAll();
+});
+/* print one image full-page (A4) */
+ST.printImage = (url, landscape) => {
+  let st = document.getElementById('stPrintStyle'); if (!st) { st = document.createElement('style'); st.id = 'stPrintStyle'; document.head.appendChild(st); }
+  st.textContent = `@page{size:A4 ${landscape ? 'landscape' : 'portrait'};margin:0}@media print{body>*{display:none!important}#stPrint{display:block!important}#stPrint img{width:100vw;height:100vh;object-fit:contain}}#stPrint{display:none}`;
+  let p = document.getElementById('stPrint'); if (!p) { p = document.createElement('div'); p.id = 'stPrint'; document.body.appendChild(p); }
+  p.innerHTML = `<img src="${url}" alt="">`; const im = p.querySelector('img');
+  const go = () => setTimeout(() => window.print(), 60); if (im.complete) go(); else im.onload = go;
+};
+ST.download = (url, name) => { const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
+})();

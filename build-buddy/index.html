@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#7a1010">
+<title>Build Buddy</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#2a0d0d;--card:#3d1414;--card2:#521c1c;--line:#7a2c2c;--ink:#fff6ef;--muted:#f0c0b0;--accent:#ffd400;--accent-ink:#3a2a00;--nav:#1e0909}
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.idea{border:2px solid var(--line)}
+.idea h3{margin:0;font-size:20px}
+.diff{font-size:13px;color:var(--accent);font-weight:700}
+.steps{padding-left:20px;margin:8px 0}.steps li{margin:4px 0}
+.swatches{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.sw{display:inline-flex;align-items:center;gap:6px;background:var(--card2);border-radius:99px;padding:4px 10px 4px 4px;font-size:14px}
+.sw i{width:20px;height:20px;border-radius:50%;border:2px solid #fff3}
+.timer{font:800 64px/1 system-ui;text-align:center;font-variant-numeric:tabular-nums;margin:10px 0}
+.award{text-align:center}
+.award .stars{font-size:40px;letter-spacing:4px}
+.award h2{font-size:26px;color:var(--accent);margin:6px 0}
+.board .rowb{display:grid;grid-template-columns:56px 1fr;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.board img{width:56px;height:56px;border-radius:10px;object-fit:cover}
+.opts{display:flex;flex-wrap:wrap;gap:6px}
+.opts button{border:2px solid var(--line);background:var(--card2);color:var(--ink);border-radius:99px;padding:8px 14px;font:700 15px system-ui;cursor:pointer;min-height:42px}
+.opts button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" alt=""><h1>Build Buddy</h1><div class="sub">What can I build with these?</div></header>
+<main id="main"></main>
+<nav>
+  <button data-tab="ideas" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="9" width="18" height="10" rx="1"/><rect x="6" y="6" width="4" height="3"/><rect x="14" y="6" width="4" height="3"/></svg>Ideas</button>
+  <button data-tab="show"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 01-10 0z"/><path d="M17 5h3v2a3 3 0 01-3 3M7 5H4v2a3 3 0 003 3"/></svg>Show &amp; tell</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
+</nav>
+<input type="file" id="inPile" accept="image/*" capture="environment" class="hide">
+<input type="file" id="inPileGal" accept="image/*" class="hide">
+<input type="file" id="inBuild" accept="image/*" capture="environment" class="hide">
+<script src="../shared/st.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+let tab = 'ideas', P = null, busy = '', likes = (ST.set.bb && ST.set.bb.likes) || '', age = (ST.set.bb && ST.set.bb.age) || '6-8';
+let BOARD = []; // this session's builds: {who, img, r}
+let T = null; // timer {end, iv}
+const SYS = `You are Build Buddy, a cheerful Lego/building-brick expert for children (about 4–11). You look at a photo of the bricks a child has spread out and suggest things they could really build with THOSE bricks – matching the colours and the kinds of pieces you can actually see (wheels, windows, plates, slopes, minifigures…). Never suggest a build that needs special pieces you can't see. Be encouraging and fun. British English.`;
+const saveP = () => { ST.set.bb = { likes, age }; ST.saveSet(); };
+
+function show(t) { tab = t; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.tab));
+function render() { ({ ideas: renderIdeas, show: renderShow, settings: renderSettings })[tab](); }
+
+function renderIdeas() {
+  let h = '';
+  if (!P) h += `<div class="card"><h2>Spread out your bricks</h2><p class="muted">Tip the bricks onto the floor or a table, spread them out so you can see them, and take a photo. Build Buddy works out what you've got and gives you ideas that use those exact colours.</p>
+    <div class="btns"><button class="btn" id="bPile">📷 Photo of my bricks</button><button class="btn ghost" id="bPileG">🖼️ Gallery</button></div>
+    <label class="f" style="margin-top:12px">What do you like? (optional)<input id="likes" value="${esc(likes)}" placeholder="e.g. dinosaurs, space, cars, Kutz"></label>
+    <div class="opts" style="margin-top:10px">${[['4-5', 'Age 4–5'], ['6-8', 'Age 6–8'], ['9-11', 'Age 9+']].map(([v, l]) => `<button data-age="${v}" class="${age === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>`;
+  else {
+    h += ST.photoHTML(P.url, (P.r && P.r.special || []).filter(s => Array.isArray(s.box_2d)).map(s => ({ label: s.name, box_2d: s.box_2d })), -1, { busy });
+    const r = P.r;
+    if (r && !busy) {
+      h += `<div class="card"><h2>Your bricks</h2><div class="muted small">About ${esc(r.total || '?')} pieces I can see</div>
+        <div class="swatches">${(r.colours || []).map(c => `<span class="sw"><i style="background:${/^#[0-9a-f]{6}$/i.test(c.hex || '') ? c.hex : '#888'}"></i>${esc(c.name)}${c.amount ? ' · ' + esc(c.amount) : ''}</span>`).join('')}</div>
+        ${(r.special || []).length ? `<p class="small" style="margin:8px 0 0">Special pieces: ${r.special.map(s => esc(s.name)).join(', ')}</p>` : ''}</div>`;
+      (P.ideas || []).forEach((i, k) => h += `<div class="card idea"><div class="diff">${'⭐'.repeat(Math.max(1, Math.min(3, i.difficulty || 1)))} ${esc({ 1: 'Easy', 2: 'Medium', 3: 'Tricky' }[i.difficulty] || '')}</div><h3>${esc(i.name)}</h3><p class="muted" style="margin:4px 0">${esc(i.uses || '')}</p>
+        <ol class="steps">${(i.steps || []).map(s => `<li>${esc(s)}</li>`).join('')}</ol>${i.challenge ? `<p style="margin:0">🏁 <b>Challenge:</b> ${esc(i.challenge)}</p>` : ''}
+        <button class="btn ghost full" style="margin-top:10px" data-go="${k}">⏱️ Build it – start the timer</button></div>`);
+      h += `<div class="btns"><button class="btn ghost" id="bMore">💡 More ideas</button><button class="btn ghost" id="bPile">📷 New bricks</button></div>`;
+    }
+    if (P.err) h += `<div class="card" style="color:#ffb3a8">${esc(P.err)}</div>`;
+  }
+  $('#main').innerHTML = h;
+  const b = id => $(id);
+  if (b('#bPile')) b('#bPile').onclick = () => $('#inPile').click(); if (b('#bPileG')) b('#bPileG').onclick = () => $('#inPileGal').click();
+  if (b('#likes')) b('#likes').oninput = e => { likes = e.target.value; saveP(); };
+  document.querySelectorAll('[data-age]').forEach(x => x.onclick = () => { age = x.dataset.age; saveP(); renderIdeas(); });
+  if (b('#bMore')) b('#bMore').onclick = () => ideas(true);
+  document.querySelectorAll('[data-go]').forEach(x => x.onclick = () => startTimer(P.ideas[+x.dataset.go]));
+}
+async function pilePhoto(file) {
+  let img; try { img = await ST.loadImg(file); } catch (e) { toast(e.message); return; }
+  const s = ST.shrink(img, 1600, .88); P = { url: s.url, b64: s.b64, r: null, ideas: [], err: '' }; busy = 'Counting your bricks…'; show('ideas');
+  try {
+    P.r = await ST.gemini(SYS, [ST.imgPart(s.b64), { text: `Look at these building bricks. Give: "total" (rough number of pieces you can see), "colours" (array of {"name","hex","amount": "lots"/"some"/"a few"}, most common first), "pieces" (array of short descriptions of the main kinds, e.g. "2x4 bricks", "flat plates", "slopes"), "special" (array of up to 6 {"name", "box_2d":[ymin,xmin,ymax,xmax] 0–1000} for special pieces you can see: wheels, windows, doors, minifigures, eyes, flowers…).
+JSON: {...}` }]);
+    await ideas(false);
+  } catch (e) { P.err = ST.errMsg(e); }
+  busy = ''; if (tab === 'ideas') renderIdeas();
+}
+async function ideas(more) {
+  busy = more ? 'Thinking of more ideas…' : 'Thinking of things to build…'; if (tab === 'ideas') renderIdeas();
+  try {
+    const r = await ST.gemini(SYS, [ST.imgPart(P.b64), { text: `Bricks found: ${JSON.stringify({ colours: P.r.colours, pieces: P.r.pieces, special: (P.r.special || []).map(s => s.name) })}.
+The builder is aged ${age}${likes ? ' and likes ' + likes : ''}. ${more ? 'Give 3 NEW ideas, different from: ' + P.ideas.map(i => i.name).join(', ') + '.' : 'Give 3 ideas: one easy, one medium, one tricky.'}
+Each idea must be buildable with the bricks in the photo – say which colours and pieces to use. Give "name" (fun), "difficulty" (1–3), "uses" (one line: which colours/pieces), "steps" (4–6 short steps), "challenge" (a fun extra twist).
+JSON: {"ideas":[...]}` }], { temp: 0.9 });
+    P.ideas = more ? P.ideas.concat(r.ideas || []) : (r.ideas || []);
+  } catch (e) { toast(ST.errMsg(e)); }
+  busy = ''; if (tab === 'ideas') renderIdeas();
+}
+/* build timer – one builder or a family build-off */
+function startTimer(idea) {
+  const box = document.createElement('div'); box.className = 'libov';
+  let mins = 10; const draw = () => { box.innerHTML = `<div class="libhead"><b>${esc(idea ? idea.name : 'Build time')}</b><button class="btn ghost sm" data-x>Close</button></div><div class="libbody" style="padding:16px">
+    ${T ? `<div class="timer" id="tt"></div><p class="muted" style="text-align:center">Build build build! When the time's up, snap your build on Show &amp; tell.</p><button class="btn ghost full" data-stop>Stop the timer</button>`
+      : `<p class="muted">How long have the builders got?</p><div class="opts">${[5, 10, 15, 20, 30].map(m => `<button data-m="${m}" class="${m === mins ? 'on' : ''}">${m} min</button>`).join('')}</div><button class="btn full" style="margin-top:16px" data-start>▶ Start</button>`}</div>`;
+    box.querySelector('[data-x]').onclick = () => { box.remove(); };
+    box.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { mins = +b.dataset.m; draw(); });
+    const st = box.querySelector('[data-start]'); if (st) st.onclick = () => { T = { end: Date.now() + mins * 60000 }; T.iv = setInterval(tick, 250); draw(); tick(); };
+    const sp = box.querySelector('[data-stop]'); if (sp) sp.onclick = () => { clearInterval(T.iv); T = null; draw(); };
+  };
+  const tick = () => { if (!T) return; const left = Math.max(0, T.end - Date.now()), el = box.querySelector('#tt'); if (el) el.textContent = Math.floor(left / 60000) + ':' + String(Math.floor(left / 1000) % 60).padStart(2, '0');
+    if (left <= 0) { clearInterval(T.iv); T = null; ST.speak("Time's up! Hands off the bricks! Let's see what you built."); try { navigator.vibrate && navigator.vibrate([300, 100, 300]); } catch (e) {} box.remove(); show('show'); } };
+  document.body.appendChild(box); draw();
+}
+function renderShow() {
+  let h = `<div class="card"><h2>Show &amp; tell</h2><p class="muted">Snap a finished build and Build Buddy gives it a name, stars and a special award. Everyone gets an award!</p>
+    <label class="f">Who built it?<input id="who" placeholder="e.g. Harry" value="${esc(ST.set.bbWho || '')}"></label>
+    <button class="btn full" style="margin-top:12px" id="bSnap" ${busy ? 'disabled' : ''}>📷 Snap my build</button>${busy ? `<div class="row" style="margin-top:12px"><span class="spin"></span><b>${esc(busy)}</b></div>` : ''}</div>`;
+  const last = BOARD[0];
+  if (last && last.r) h += `<div class="card award"><img src="${last.img}" alt="" style="width:100%;border-radius:12px"><div class="stars">${'⭐'.repeat(Math.max(1, Math.min(5, last.r.stars || 4)))}</div><h2>🏆 ${esc(last.r.award)}</h2><p style="font-size:18px;margin:4px 0"><b>“${esc(last.r.title)}”</b> by ${esc(last.who || 'a mystery builder')}</p><p>${esc(last.r.praise)}</p>${last.r.tip ? `<p class="muted small">💡 Next time: ${esc(last.r.tip)}</p>` : ''}
+    <button class="btn ghost full" id="bSay">🔊 Read it out</button></div>`;
+  if (BOARD.length > 1) h += `<div class="card board"><h2>Today's builds</h2>${BOARD.map(b => `<div class="rowb"><img src="${b.img}" alt=""><div><b>${esc(b.who || 'Builder')}</b> – ${esc(b.r.title)}<div class="small" style="color:var(--accent)">🏆 ${esc(b.r.award)}</div></div></div>`).join('')}</div>`;
+  $('#main').innerHTML = h;
+  $('#who').oninput = e => { ST.set.bbWho = e.target.value; ST.saveSet(); };
+  $('#bSnap').onclick = () => $('#inBuild').click();
+  if ($('#bSay')) $('#bSay').onclick = () => ST.speak(`${last.r.award}! ${last.r.title}, by ${last.who || 'our builder'}. ${last.r.praise}`);
+}
+async function buildPhoto(file) {
+  let img; try { img = await ST.loadImg(file); } catch (e) { toast(e.message); return; }
+  const s = ST.shrink(img, 1280, .85), who = (ST.set.bbWho || '').trim();
+  busy = 'Judging your build…'; show('show');
+  try {
+    const r = await ST.gemini(SYS, [ST.imgPart(s.b64), { text: `A child${who ? ' called ' + who : ''} built this. Give it: "title" (what you think it is, with a fun name), "stars" (4 or 5 – always encouraging), "award" (a fun, specific award like "Most Wobbly-But-Brilliant Tower" or "Best Use of Wheels"${BOARD.length ? ', different from: ' + BOARD.map(b => b.r.award).join(', ') : ''}), "praise" (2 short sentences about what's great about it, mentioning real details you can see), "tip" (one friendly idea to try next time).
+JSON: {...}` }], { temp: 0.9 });
+    BOARD.unshift({ who, img: ST.shrink(await ST.loadImg(s.url), 600, .8).url, r });
+    setTimeout(() => ST.speak(`${r.award}! ${r.praise}`), 300);
+  } catch (e) { toast(ST.errMsg(e)); }
+  busy = ''; if (tab === 'show') renderShow();
+}
+function renderSettings() { $('#main').innerHTML = ST.keyCard(); ST.bindKeyCard(renderSettings); }
+const onPick = fn => e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) fn(f); };
+$('#inPile').onchange = onPick(pilePhoto); $('#inPileGal').onchange = onPick(pilePhoto); $('#inBuild').onchange = onPick(buildPhoto);
+show('ideas');
+}
+</script>
+</body>
+</html>
