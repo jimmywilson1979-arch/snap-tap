@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1b1530">
+<title>Cull Helper</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#141022;--card:#1f1935;--card2:#2a2246;--line:#3a3060;--ink:#f3f0fa;--muted:#aaa1c8;--accent:#ffcf4a;--accent-ink:#2b2000;--nav:#0f0b1a;--keep:#3ddc84;--maybe:#ffcf4a;--rej:#ff6b5b}
+main{max-width:1100px}
+header{max-width:1100px}
+.bar{height:10px;border-radius:99px;background:var(--card2);overflow:hidden}.bar i{display:block;height:100%;background:var(--accent);width:0}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.stat{background:var(--card2);border-radius:12px;padding:8px 10px}.stat b{display:block;font-size:22px}
+@media(max-width:520px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.filters{display:flex;gap:6px;overflow-x:auto;padding:4px 0 8px;scrollbar-width:none}
+.filters button{flex:none;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:99px;padding:8px 14px;font:600 14px system-ui;min-height:40px;cursor:pointer}
+.filters button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:6px}
+.th{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;border:3px solid transparent;cursor:pointer;background:#000;padding:0}
+.th img{width:100%;height:100%;object-fit:cover;display:block}
+.th.keep{border-color:var(--keep)}.th.maybe{border-color:var(--maybe)}.th.reject{border-color:var(--rej)}.th.reject img{opacity:.45}
+.th .b{position:absolute;left:4px;top:4px;display:flex;gap:3px;flex-wrap:wrap}
+.th .b span{background:rgba(0,0,0,.72);color:#fff;font:700 11px system-ui;border-radius:6px;padding:2px 5px}
+.th .g{position:absolute;right:4px;bottom:4px;background:rgba(0,0,0,.72);color:#fff;font:600 11px system-ui;border-radius:6px;padding:2px 5px}
+.groupHead{margin:16px 2px 6px;font-weight:700;display:flex;justify-content:space-between;color:var(--muted);font-size:14px}
+.viewer{position:fixed;inset:0;background:#08060e;z-index:40;display:flex;flex-direction:column;padding:calc(10px + env(safe-area-inset-top,0px)) 10px calc(10px + env(safe-area-inset-bottom,0px))}
+.viewer .big{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+.viewer .big img{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px}
+.viewer .strip{display:flex;gap:6px;overflow-x:auto;padding:8px 0}
+.viewer .strip img{height:58px;width:58px;object-fit:cover;border-radius:6px;border:3px solid transparent;flex:none;cursor:pointer}
+.viewer .strip img.on{border-color:#fff}
+.vbtns{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.vbtns .btn{min-height:52px}
+.k{background:var(--keep)!important;color:#05290f!important}.m{background:var(--maybe)!important;color:#2b2000!important}.r{background:var(--rej)!important;color:#330600!important}
+.vtop{display:flex;justify-content:space-between;align-items:center;gap:8px;color:#fff}
+.vinfo{font-size:13px;color:var(--muted);margin:6px 0 0}
+input[type=range]{padding:0;accent-color:var(--accent)}
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" alt=""><h1>Cull Helper</h1><div class="sub" id="hdr"></div></header>
+<main id="main"></main>
+<nav>
+  <button data-tab="cull" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="14" height="12" rx="2"/><path d="M7 21h14V9"/></svg>Cull</button>
+  <button data-tab="export"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>Export</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
+</nav>
+<input type="file" id="inFiles" accept="image/jpeg,image/png,image/webp,image/*" multiple class="hide">
+<div id="viewer"></div>
+<script src="../shared/st.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+const CFG = Object.assign({ blur: 50, dup: 12, gap: 20 }, ST.set.cull || {});
+const saveCfg = () => { ST.set.cull = CFG; ST.saveSet(); };
+let tab = 'cull', PH = [], GROUPS = [], filter = 'all', busy = null, aiBusy = null;
+
+/* ---------- reading a photo: thumbnail, sharpness, exposure, fingerprint, time ---------- */
+async function exifTime(file) {
+  try {
+    const buf = new DataView(await file.slice(0, 131072).arrayBuffer());
+    if (buf.getUint16(0) !== 0xFFD8) return null;
+    let o = 2;
+    while (o < buf.byteLength - 4) {
+      const mk = buf.getUint16(o), len = buf.getUint16(o + 2);
+      if (mk === 0xFFE1 && buf.getUint32(o + 4) === 0x45786966) {
+        const t = o + 10, le = buf.getUint16(t) === 0x4949;
+        const u16 = p => buf.getUint16(t + p, le), u32 = p => buf.getUint32(t + p, le);
+        const find = (ifd, tag) => { const n = u16(ifd); for (let i = 0; i < n; i++) { const e = ifd + 2 + i * 12; if (u16(e) === tag) return e; } return -1; };
+        const ex = find(u32(4), 0x8769); if (ex < 0) return null;
+        const exif = u32(ex + 8), d = find(exif, 0x9003); if (d < 0) return null;
+        const off = u32(d + 8); let s = ''; for (let i = 0; i < 19; i++) s += String.fromCharCode(buf.getUint8(t + off + i));
+        const m = s.match(/(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/); if (!m) return null;
+        let ms = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+        const ss = find(exif, 0x9291); if (ss >= 0) { const cnt = u32(ss + 8), raw = cnt <= 4 ? ss + 8 : t + u32(ss + 8); let v = ''; for (let i = 0; i < Math.min(cnt, 4); i++) { const c = buf.getUint8((cnt <= 4 ? raw : raw) + i); if (c >= 48 && c <= 57) v += String.fromCharCode(c); } if (v) ms += +('0.' + v) * 1000; }
+        return ms;
+      }
+      if ((mk & 0xFF00) !== 0xFF00) break; o += 2 + len;
+    }
+  } catch (e) {}
+  return null;
+}
+async function decode(file, max) {
+  try { const bm = await createImageBitmap(file); const s = Math.min(1, max / Math.max(bm.width, bm.height)); const c = document.createElement('canvas'); c.width = Math.round(bm.width * s); c.height = Math.round(bm.height * s); c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height); const w = bm.width, h = bm.height; bm.close && bm.close(); return { c, w, h }; }
+  catch (e) { const im = await ST.loadImg(file); const s = ST.shrink(im, max); return { c: s.canvas, w: im.naturalWidth, h: im.naturalHeight }; }
+}
+function analyse(c) {
+  const W = c.width, H = c.height, d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data;
+  const g = new Float32Array(W * H); let sum = 0, hi = 0, lo = 0;
+  for (let i = 0, p = 0; i < g.length; i++, p += 4) { const v = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2]; g[i] = v; sum += v; if (v > 250) hi++; if (v < 6) lo++; }
+  // sharpness: Laplacian variance per tile, use the sharpest tiles (the subject can be anywhere)
+  const T = 4, tw = Math.floor(W / T), th = Math.floor(H / T), tiles = [];
+  for (let ty = 0; ty < T; ty++) for (let tx = 0; tx < T; tx++) {
+    let s = 0, s2 = 0, n = 0;
+    for (let y = Math.max(1, ty * th); y < Math.min(H - 1, (ty + 1) * th); y += 1) for (let x = Math.max(1, tx * tw); x < Math.min(W - 1, (tx + 1) * tw); x += 1) {
+      const i = y * W + x, l = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - W] - g[i + W]; s += l; s2 += l * l; n++; }
+    tiles.push(n ? s2 / n - (s / n) ** 2 : 0);
+  }
+  tiles.sort((a, b) => b - a);
+  const sharp = Math.log10(1 + (tiles[0] + tiles[1] + tiles[2]) / 3);
+  // fingerprint (dHash 9x8)
+  const h = document.createElement('canvas'); h.width = 9; h.height = 8; const hc = h.getContext('2d'); hc.drawImage(c, 0, 0, 9, 8);
+  const hd = hc.getImageData(0, 0, 9, 8).data; const bits = [];
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const a = (y * 9 + x) * 4, b = a + 4; bits.push((hd[a] + hd[a + 1] + hd[a + 2]) > (hd[b] + hd[b + 1] + hd[b + 2]) ? 1 : 0); }
+  return { sharp, mean: sum / g.length / 255, hi: hi / g.length, lo: lo / g.length, hash: bits };
+}
+const ham = (a, b) => { let n = 0; for (let i = 0; i < 64; i++) n += a[i] !== b[i]; return n; };
+
+async function loadFiles(files) {
+  files = [...files].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic)$/i.test(f.name));
+  if (!files.length) return;
+  busy = { n: 0, of: files.length }; render();
+  for (const f of files) {
+    try {
+      const [t, dec] = await Promise.all([exifTime(f), decode(f, 640)]);
+      const a = analyse(dec.c);
+      const url = dec.c.toDataURL('image/jpeg', .72);
+      PH.push(Object.assign({ id: PH.length, file: f, name: f.name, t, url, w: dec.w, h: dec.h, state: null, auto: null }, a));
+    } catch (e) { console.warn('skip', f.name, e); }
+    busy.n++; if (busy.n % 3 === 0 || busy.n === busy.of) updProgress();
+    await ST.sleep(0);
+  }
+  busy = null; cull(); render();
+}
+function updProgress() { const b = $('#prog i'), t = $('#progT'); if (b) b.style.width = (busy.n / busy.of * 100) + '%'; if (t) t.textContent = `Reading ${busy.n} of ${busy.of}…`; }
+
+/* ---------- grouping and picking ---------- */
+function cull() {
+  PH.sort((a, b) => (a.t != null && b.t != null) ? a.t - b.t || a.name.localeCompare(b.name, undefined, { numeric: true }) : a.name.localeCompare(b.name, undefined, { numeric: true }));
+  GROUPS = []; let cur = null;
+  PH.forEach((p, i) => {
+    const prev = PH[i - 1];
+    const same = prev && ham(prev.hash, p.hash) <= CFG.dup && (p.t == null || prev.t == null || Math.abs(p.t - prev.t) <= CFG.gap * 1000);
+    if (!same) { cur = []; GROUPS.push(cur); }
+    cur.push(p); p.g = GROUPS.length - 1;
+  });
+  // blur threshold relative to this shoot (median minus a margin set by the strictness slider)
+  const s = PH.map(p => p.sharp).sort((a, b) => a - b), med = s[Math.floor(s.length / 2)] || 0;
+  const mad = (s.map(v => Math.abs(v - med)).sort((a, b) => a - b)[Math.floor(s.length / 2)] || 0.1);
+  const k = 4 - 3.5 * CFG.blur / 100, floor = 1.5 + 0.5 * CFG.blur / 100;
+  const cut = Math.max(med - k * Math.max(mad, 0.08), floor);
+  PH.forEach(p => {
+    p.flags = [];
+    p.blurry = p.sharp < cut; if (p.blurry) p.flags.push('Blurry');
+    if (p.hi > 0.06) p.flags.push('Bright'); if (p.mean < 0.16 || p.lo > 0.35) p.flags.push('Dark');
+    if (p.ai && p.ai.eyes_closed > 0) p.flags.push('Eyes');
+    p.score = p.sharp * 10 - (p.hi > 0.06 ? 3 : 0) - (p.mean < 0.16 ? 3 : 0) + (p.ai ? (p.ai.score || 5) - 5 - (p.ai.eyes_closed > 0 ? 6 : 0) : 0);
+  });
+  GROUPS.forEach(g => {
+    const best = g.slice().sort((a, b) => b.score - a.score)[0];
+    g.forEach(p => { p.best = p === best && g.length > 1; p.auto = p === best ? (p.blurry || p.flags.includes('Eyes') ? 'maybe' : 'keep') : 'reject'; if (g.length > 1 && p !== best && !p.blurry && best.flags.includes('Eyes') && !p.flags.includes('Eyes') && p.score > best.score - 2) p.auto = 'maybe'; });
+  });
+}
+const st = p => p.state || p.auto;
+
+/* ---------- AI eyes and expressions check (optional) ---------- */
+const AISYS = `You are a professional wedding and event photographer culling a shoot. For each photo you're shown, judge it as a keeper for the client's album. Do not identify anyone; just judge the photo.`;
+async function aiCheck(scope) {
+  const list = (scope === 'all' ? PH : PH.filter(p => st(p) !== 'reject')).filter(p => !p.ai);
+  if (!list.length) { toast('Already checked'); return; }
+  aiBusy = { n: 0, of: list.length }; render();
+  for (let i = 0; i < list.length; i += 6) {
+    const batch = list.slice(i, i + 6), parts = [];
+    batch.forEach((p, k) => { parts.push({ text: 'Photo ' + (k + 1) + ':' }); parts.push(ST.imgPart(p.url.split(',')[1])); });
+    parts.push({ text: `For each of the ${batch.length} photos, return: "i" (photo number), "people" (faces you can see), "eyes_closed" (how many of them have closed or half-closed eyes), "issues" (array of short tags such as "blink","looking away","motion blur","missed focus","awkward expression","someone in the way","cut-off head"), "score" (1–10 as an album keeper), "note" (very short).
+JSON: {"photos":[...]}` });
+    try { const r = await ST.gemini(AISYS, parts, { temp: 0.1 }); (r.photos || []).forEach(x => { const p = batch[(+x.i || 0) - 1]; if (p) p.ai = x; }); }
+    catch (e) { toast(ST.errMsg(e)); break; }
+    aiBusy.n = Math.min(list.length, i + 6); render();
+  }
+  aiBusy = null; cull(); render(); toast('AI check done');
+}
+
+/* ---------- screens ---------- */
+function render() { ({ cull: renderCull, export: renderExport, settings: renderSettings })[tab](); const k = PH.filter(p => st(p) === 'keep').length; $('#hdr').textContent = PH.length ? `${k} keepers of ${PH.length}` : ''; }
+function show(t) { tab = t; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.tab));
+
+function renderCull() {
+  const m = $('#main');
+  if (busy) { m.innerHTML = `<div class="card"><h2>Reading your photos</h2><div class="bar" id="prog"><i></i></div><p class="muted small" id="progT">Reading…</p><p class="muted small">Everything is checked on this device – nothing is uploaded.</p></div>`; updProgress(); return; }
+  if (!PH.length) {
+    m.innerHTML = `<div class="card"><h2>Cull a shoot in minutes</h2><p class="muted">Load the photos from a shoot. Cull Helper groups the bursts and near-duplicates, flags blur and bad exposure, and picks the strongest of each group. You check its picks and change any you disagree with.</p>
+      <button class="btn full" id="bLoad">📂 Choose photos</button>
+      <p class="muted small" style="margin:10px 0 0">JPEGs work best (shoot RAW+JPEG and cull the JPEGs). Photos are checked on this device – nothing is uploaded unless you run the optional AI eyes check.</p></div>
+      <div class="card"><h2>How it decides</h2><ul style="margin:0;padding-left:20px" class="small"><li><b>Groups</b> photos taken within ${CFG.gap}s of each other that look alike.</li><li><b>Sharpness</b> is judged on the sharpest part of each frame, so blurry backgrounds don't count against a portrait.</li><li><b>Best of each group</b> is kept and the rest of the burst is rejected – open any burst to swap the pick.</li><li><b>AI eyes check</b> (optional) spots blinks and awkward expressions in your keepers.</li></ul></div>`;
+    $('#bLoad').onclick = () => $('#inFiles').click(); return;
+  }
+  const c = { keep: 0, maybe: 0, reject: 0 }; PH.forEach(p => c[st(p)]++);
+  const blur = PH.filter(p => p.blurry).length, multi = GROUPS.filter(g => g.length > 1).length;
+  let h = `<div class="card"><div class="stats"><div class="stat"><span class="muted small">Keep</span><b style="color:var(--keep)">${c.keep}</b></div><div class="stat"><span class="muted small">Maybe</span><b style="color:var(--maybe)">${c.maybe}</b></div><div class="stat"><span class="muted small">Reject</span><b style="color:var(--rej)">${c.reject}</b></div><div class="stat"><span class="muted small">Groups</span><b>${GROUPS.length}</b></div></div>
+    <p class="small muted" style="margin:10px 0 0">${PH.length} photos · ${multi} burst${multi === 1 ? '' : 's'} or near-duplicate sets · ${blur} look blurry. Tap any photo to look closer and change it.</p>
+    ${aiBusy ? `<div style="margin-top:10px"><div class="bar"><i style="width:${aiBusy.n / aiBusy.of * 100}%"></i></div><p class="small muted">AI checking eyes and expressions: ${aiBusy.n} of ${aiBusy.of}…</p></div>`
+      : `<div class="btns" style="margin-top:12px"><button class="btn" id="bAi">👀 AI eyes check</button><button class="btn ghost" id="bAdd">➕ Add photos</button></div>`}</div>`;
+  const F = [['all', 'All'], ['keep', 'Keep'], ['maybe', 'Maybe'], ['reject', 'Reject'], ['groups', 'Bursts only'], ['flag', 'Flagged']];
+  h += `<div class="filters">${F.map(([k, l]) => `<button data-f="${k}" class="${filter === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  const show = p => filter === 'all' || filter === 'groups' ? true : filter === 'flag' ? p.flags.length : st(p) === filter;
+  let loose = [], bn = 0;
+  const flush = () => { if (loose.length) { h += `<div class="grid" style="margin-top:12px">${loose.map(thumb).join('')}</div>`; loose = []; } };
+  GROUPS.forEach(g => {
+    if (g.length > 1) bn++;
+    if (filter === 'groups' && g.length < 2) return;
+    const items = g.filter(show); if (!items.length) return;
+    if ((filter === 'all' || filter === 'groups') && g.length > 1) { flush(); h += `<div class="groupHead"><span>Burst ${bn} · ${g.length} shots</span><span>${g.filter(p => st(p) === 'keep').length} kept</span></div><div class="grid">${items.map(thumb).join('')}</div>`; }
+    else loose.push(...items);
+  });
+  flush();
+  m.innerHTML = h;
+  document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filter = b.dataset.f; renderCull(); });
+  document.querySelectorAll('.th').forEach(b => b.onclick = () => openViewer(+b.dataset.id));
+  const ai = $('#bAi'); if (ai) ai.onclick = () => { if (!ST.keyInfo().key) { toast('Add your Gemini key in Settings first'); return; } aiCheck('keepers'); };
+  const ad = $('#bAdd'); if (ad) ad.onclick = () => $('#inFiles').click();
+}
+function thumb(p) {
+  const s = st(p), b = [];
+  if (p.best) b.push('★ Best'); p.flags.forEach(f => b.push(f === 'Eyes' ? '😑 Eyes' : f));
+  return `<button class="th ${s}" data-id="${p.id}" aria-label="${esc(p.name)} – ${s}"><img src="${p.url}" alt="" loading="lazy"><div class="b">${b.map(x => `<span>${esc(x)}</span>`).join('')}</div>${GROUPS[p.g].length > 1 ? `<div class="g">${GROUPS[p.g].indexOf(p) + 1}/${GROUPS[p.g].length}</div>` : ''}</button>`;
+}
+/* viewer: big photo, its burst underneath, keep / maybe / reject */
+let VID = null, fullUrl = null;
+async function openViewer(id) {
+  VID = id; const p = PH.find(x => x.id === id), g = GROUPS[p.g]; const v = $('#viewer');
+  const order = PH.filter(x => filter === 'all' || filter === 'groups' || (filter === 'flag' ? x.flags.length : st(x) === filter));
+  v.innerHTML = `<div class="viewer"><div class="vtop"><b>${esc(p.name)}</b><button class="btn ghost sm" id="vClose">Close</button></div>
+    <div class="big"><img id="vImg" src="${p.url}" alt=""></div>
+    <div class="vinfo">${p.best ? '★ Best of its burst · ' : ''}Sharpness ${(p.sharp * 10).toFixed(1)}${p.flags.length ? ' · ' + p.flags.map(esc).join(', ') : ''}${p.ai ? ' · AI ' + p.ai.score + '/10' + (p.ai.note ? ' – ' + esc(p.ai.note) : '') : ''}</div>
+    ${g.length > 1 ? `<div class="strip">${g.map(x => `<img src="${x.url}" data-id="${x.id}" class="${x.id === id ? 'on' : ''}" alt="" style="border-color:${x.id === id ? '#fff' : `var(--${st(x) === 'keep' ? 'keep' : st(x) === 'maybe' ? 'maybe' : 'rej'})`}">`).join('')}</div>` : '<div style="height:8px"></div>'}
+    <div class="vbtns"><button class="btn ${st(p) === 'keep' ? 'k' : 'ghost'}" data-s="keep">Keep</button><button class="btn ${st(p) === 'maybe' ? 'm' : 'ghost'}" data-s="maybe">Maybe</button><button class="btn ${st(p) === 'reject' ? 'r' : 'ghost'}" data-s="reject">Reject</button></div>
+    <div class="btns" style="margin-top:8px"><button class="btn ghost sm" id="vPrev">◀ Previous</button><button class="btn ghost sm" id="vNext">Next ▶</button></div></div>`;
+  const idx = order.indexOf(p);
+  $('#vClose').onclick = closeViewer;
+  $('#vPrev').onclick = () => { const q = order[idx - 1]; if (q) openViewer(q.id); };
+  $('#vNext').onclick = () => { const q = order[idx + 1]; if (q) openViewer(q.id); else closeViewer(); };
+  v.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { p.state = b.dataset.s; if (p.state === 'keep' && g.length > 1) {} openViewer(id); });
+  v.querySelectorAll('.strip img').forEach(im => im.onclick = () => openViewer(+im.dataset.id));
+  // full-resolution view for checking focus
+  if (fullUrl) URL.revokeObjectURL(fullUrl); fullUrl = null;
+  const dec = await decode(p.file, 2000).catch(() => null); if (dec && VID === id && $('#vImg')) $('#vImg').src = dec.c.toDataURL('image/jpeg', .9);
+}
+function closeViewer() { $('#viewer').innerHTML = ''; VID = null; renderCull(); }
+document.addEventListener('keydown', e => { if (VID == null) return; const k = { k: 'keep', m: 'maybe', r: 'reject', x: 'reject' }[e.key.toLowerCase()]; if (k) { PH.find(x => x.id === VID).state = k; openViewer(VID); } if (e.key === 'ArrowRight') $('#vNext').click(); if (e.key === 'ArrowLeft') $('#vPrev').click(); if (e.key === 'Escape') closeViewer(); });
+
+function renderExport() {
+  const keep = PH.filter(p => st(p) === 'keep'), maybe = PH.filter(p => st(p) === 'maybe');
+  $('#main').innerHTML = !PH.length ? `<div class="card muted">Load a shoot on the Cull tab first.</div>` :
+    `<div class="card"><h2>Your keepers</h2><p class="muted">${keep.length} keep · ${maybe.length} maybe · ${PH.length - keep.length - maybe.length} reject</p>
+      <label class="row small" style="margin:6px 0 12px"><input type="checkbox" id="incMaybe" style="width:auto"> Include the Maybes</label>
+      <button class="btn full" id="bZip">📦 Download keepers (zip)</button>
+      <button class="btn ghost full" style="margin-top:10px" id="bList">📋 Copy list of file names</button>
+      <button class="btn ghost full" style="margin-top:10px" id="bTxt">📄 Download list (.txt)</button>
+      <p class="muted small" style="margin:10px 0 0">The zip holds your original files, untouched. The name list is handy for picking the same shots in Lightroom or for the client.</p><div id="zipMsg" class="small muted"></div></div>`;
+  if (!PH.length) return;
+  const pick = () => PH.filter(p => st(p) === 'keep' || ($('#incMaybe').checked && st(p) === 'maybe'));
+  $('#bList').onclick = () => ST.copy(pick().map(p => p.name).join('\n'));
+  $('#bTxt').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([pick().map(p => p.name).join('\r\n')], { type: 'text/plain' })); a.download = 'keepers.txt'; a.click(); };
+  $('#bZip').onclick = async () => {
+    const list = pick(); if (!list.length) return toast('No keepers yet');
+    const msg = $('#zipMsg'); msg.textContent = 'Preparing…';
+    try { if (!window.JSZip) await new Promise((ok, bad) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'; s.onload = ok; s.onerror = bad; document.head.appendChild(s); });
+      const z = new JSZip(); list.forEach(p => z.file(p.name, p.file));
+      const blob = await z.generateAsync({ type: 'blob', compression: 'STORE' }, m => msg.textContent = `Zipping… ${Math.round(m.percent)}%`);
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'keepers-' + ST.today() + '.zip'; a.click(); msg.textContent = `Done – ${list.length} photos.`;
+    } catch (e) { msg.textContent = "Couldn't make the zip. Try copying the list instead."; }
+  };
+}
+function renderSettings() {
+  $('#main').innerHTML = `<div class="card"><h2>How strict</h2>
+    <label class="f">Blur strictness: <b id="vb">${CFG.blur}</b><input type="range" min="0" max="100" id="sBlur" value="${CFG.blur}"></label><p class="muted small" style="margin:4px 0 12px">Higher flags more photos as blurry.</p>
+    <label class="f">How alike for a burst: <b id="vd">${CFG.dup}</b><input type="range" min="4" max="22" id="sDup" value="${CFG.dup}"></label><p class="muted small" style="margin:4px 0 12px">Higher groups looser look-alikes together.</p>
+    <label class="f">Seconds between shots in a burst: <b id="vg">${CFG.gap}</b><input type="range" min="2" max="120" id="sGap" value="${CFG.gap}"></label>
+    <p class="muted small" style="margin:8px 0 0">Changing these re-sorts the shoot but keeps any picks you've changed yourself.</p></div>` + ST.keyCard();
+  const hook = (id, k, out) => { const el = $(id); el.oninput = () => { CFG[k] = +el.value; $(out).textContent = el.value; }; el.onchange = () => { saveCfg(); if (PH.length) { cull(); toast('Re-sorted'); } }; };
+  hook('#sBlur', 'blur', '#vb'); hook('#sDup', 'dup', '#vd'); hook('#sGap', 'gap', '#vg');
+  ST.bindKeyCard(renderSettings);
+}
+$('#inFiles').onchange = e => { const f = e.target.files; if (f && f.length) loadFiles(f).then(() => { e.target.value = ''; }); };
+window.addEventListener('beforeunload', e => { if (PH.some(p => p.state)) { e.preventDefault(); e.returnValue = ''; } });
+show('cull');
+window.__CH = { get PH() { return PH; }, get G() { return GROUPS; } };
+}
+</script>
+</body>
+</html>

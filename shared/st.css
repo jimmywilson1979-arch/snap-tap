@@ -1,0 +1,46 @@
+/* Snap & Tap shared look. Each app sets --bg, --card, --card2, --line, --accent, --accent-ink */
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink,#f1f4f8);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{padding-bottom:calc(78px + env(safe-area-inset-bottom,0px))}
+body.nonav{padding-bottom:24px}
+header{padding:calc(14px + env(safe-area-inset-top,0px)) 16px 8px;display:flex;align-items:center;gap:10px;max-width:760px;margin:0 auto}
+header img{width:34px;height:34px;border-radius:9px}
+header h1{font-size:22px;margin:0;letter-spacing:-.01em}
+header .sub{color:var(--muted);font-size:13px;margin-left:auto;text-align:right}
+main{max-width:760px;margin:0 auto;padding:4px 14px 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+.muted{color:var(--muted)}.small{font-size:13px}
+.row{display:flex;gap:10px;align-items:center}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:10px 16px;border-radius:12px;border:0;font:600 16px system-ui,sans-serif;cursor:pointer;color:var(--accent-ink);background:var(--accent);text-decoration:none}
+.btn.ghost{background:transparent;color:var(--ink,#f1f4f8);border:1px solid var(--line)}
+.btn.full{width:100%}.btn.sm{min-height:40px;padding:6px 12px;font-size:14px}
+.btn:disabled{opacity:.5}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+input,select,textarea{font:16px system-ui,sans-serif;color:var(--ink,#f1f4f8);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 12px;width:100%}
+label.f{display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--muted)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.photo{position:relative;border-radius:14px;overflow:hidden;background:#000;margin-top:12px;touch-action:manipulation}
+.photo img{display:block;width:100%}
+.hbox{position:absolute;border:3px solid var(--accent);border-radius:8px;box-shadow:0 0 0 9999px rgba(0,0,0,.5);pointer-events:none}
+.tag{position:absolute;transform:translate(-50%,-50%);background:rgba(10,16,24,.9);color:#fff;border:2px solid #fff;border-radius:99px;padding:5px 10px;font:600 13px system-ui,sans-serif;white-space:nowrap;max-width:46%;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.tag.sel{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);z-index:2}
+.ping{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:3px solid var(--accent);animation:pg 1s infinite}
+@keyframes pg{50%{transform:scale(1.5);opacity:.4}}
+.busy{position:absolute;inset:auto 10px 10px 10px;background:rgba(10,16,24,.92);border-radius:12px;padding:12px;display:flex;gap:10px;align-items:center;font-weight:600;color:#fff}
+.spin{width:20px;height:20px;border-radius:50%;border:3px solid rgba(255,255,255,.25);border-top-color:var(--accent);animation:sp 1s linear infinite;flex:none}
+@keyframes sp{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.ping,.spin{animation:none}}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:15px;margin:0}
+.kv dt{color:var(--muted)}.kv dd{margin:0}
+.chip{display:inline-block;background:var(--card2);border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:13px;margin:2px 4px 2px 0}
+.chip.warn{border-color:#8a6a1a;color:#ffd27a}
+.chip.bad{border-color:#8a2a22;color:#ff9a8f}
+nav{position:fixed;left:0;right:0;bottom:0;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--nav,#0a1018);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);z-index:9}
+nav button{background:none;border:0;color:var(--muted);font:600 13px system-ui,sans-serif;padding:10px 0 12px;display:flex;flex-direction:column;align-items:center;gap:3px;min-height:60px;cursor:pointer}
+nav button.on{color:var(--accent)}
+nav svg{width:24px;height:24px}
+.toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--accent);color:var(--accent-ink);font-weight:700;padding:10px 16px;border-radius:12px;z-index:50;max-width:90vw}
+.hide{display:none!important}
+h2{font-size:18px;margin:0 0 8px}
+a{color:var(--accent)}
+.src a{word-break:break-word}

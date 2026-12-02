@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2a1c14">
+<title>Story Prints</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#1d140e;--card:#2a1d15;--card2:#36261b;--line:#4a3526;--ink:#fbf1e4;--muted:#cdb59b;--accent:#f3c98b;--accent-ink:#2a1a08;--nav:#150e09}
+h1,h2,.title{font-family:Fraunces,Georgia,serif}
+.mine{display:grid;grid-template-columns:72px 1fr;gap:12px;align-items:center;cursor:pointer}
+.mine img{width:72px;height:72px;border-radius:10px;object-fit:cover;background:#000}
+.spot{position:absolute;transform:translate(-50%,-50%);border:0;cursor:pointer;padding:0;background:none}
+.spot .dot{display:block;width:30px;height:30px;border-radius:50%;background:var(--accent);border:3px solid #fff;box-shadow:0 2px 10px rgba(0,0,0,.5);position:relative}
+.spot .dot::after{content:"";position:absolute;inset:-9px;border-radius:50%;border:2px solid #fff;opacity:.8;animation:ring 1.8s infinite}
+.spot.empty .dot{background:#777;border-style:dashed}.spot.empty .dot::after{display:none}
+.spot.on .dot{background:#fff}
+.spot .lab{position:absolute;left:50%;top:36px;transform:translateX(-50%);white-space:nowrap;background:rgba(20,12,6,.88);color:#fff;font:600 12px system-ui;padding:3px 8px;border-radius:99px;max-width:44vw;overflow:hidden;text-overflow:ellipsis}
+@keyframes ring{0%{transform:scale(.7);opacity:.9}100%{transform:scale(1.5);opacity:0}}
+@media (prefers-reduced-motion:reduce){.spot .dot::after{animation:none}}
+.caption{position:absolute;left:10px;right:10px;bottom:10px;background:rgba(20,12,6,.92);color:#fff;border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:center}
+.caption .bar{flex:1;height:6px;border-radius:99px;background:rgba(255,255,255,.2);overflow:hidden}.caption .bar i{display:block;height:100%;background:var(--accent);width:0}
+.rec{display:flex;align-items:center;gap:10px;margin-top:10px}
+.recdot{width:14px;height:14px;border-radius:50%;background:#ff4d3d;animation:bl 1s infinite}
+@keyframes bl{50%{opacity:.3}}
+.qrbox{background:#fff;border-radius:12px;padding:10px;display:inline-block}
+.viewerHead{text-align:center;padding:calc(18px + env(safe-area-inset-top,0px)) 16px 4px}
+.viewerHead h1{font-size:28px;margin:0}
+.panel{border-color:var(--accent)}
+audio{width:100%;margin-top:8px}
+</style>
+</head>
+<body>
+<header id="hdr"><img src="icon-192.png" alt=""><h1>Story Prints</h1><div class="sub">Photos that tell their stories</div></header>
+<main id="main"></main>
+<nav id="nav">
+  <button data-tab="home" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 16l5-5 4 4 3-3 6 6"/></svg>My prints</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
+</nav>
+<input type="file" id="inPhoto" accept="image/*" class="hide">
+<input type="file" id="inAudio" accept="audio/*" class="hide">
+<script src="../shared/st.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+const SUPA = 'https://uqwlmegbelyqtbegxqlz.supabase.co', SKEY = 'sb_publishable_i9u1iKQYfijrIQ60f0bgXQ_4TQsIOV1';
+const PUB = p => `${SUPA}/storage/v1/object/public/story-prints/${p}`;
+const LINK = id => location.origin + location.pathname + '?p=' + id;
+async function rpc(fn, args) { const r = await fetch(`${SUPA}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: SKEY, 'Content-Type': 'application/json' }, body: JSON.stringify(args) }); if (!r.ok) throw new Error('Saving failed (' + r.status + '). Check your signal and try again.'); return r.json(); }
+async function upload(path, blob, type) { const r = await fetch(`${SUPA}/storage/v1/object/story-prints/${path}`, { method: 'POST', headers: { apikey: SKEY, Authorization: 'Bearer ' + SKEY, 'Content-Type': type }, body: blob }); if (!r.ok) throw new Error('Upload failed (' + r.status + '). Try again.'); return path; }
+let MINE = []; try { MINE = JSON.parse(localStorage.getItem('storyprints_mine')) || []; } catch (e) {}
+const saveMine = () => { try { localStorage.setItem('storyprints_mine', JSON.stringify(MINE)); } catch (e) {} };
+let QRLIB = null;
+const loadQR = () => QRLIB || (QRLIB = new Promise((ok, bad) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js'; s.onload = ok; s.onerror = bad; document.head.appendChild(s); }));
+async function qrCanvas(text, scale = 8) { await loadQR(); const q = qrcode(0, 'M'); q.addData(text); q.make(); const n = q.getModuleCount(), m = 3, size = (n + m * 2) * scale; const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, size, size); g.fillStyle = '#1d140e'; for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) g.fillRect((k + m) * scale, (r + m) * scale, scale, scale); return c; }
+
+/* ---------- audio: record or pick, always saved as WAV so it plays on every phone ---------- */
+async function toWav(blob, maxSec = 150) {
+  const AC = window.AudioContext || window.webkitAudioContext; const ac = new AC();
+  const buf = await ac.decodeAudioData(await blob.arrayBuffer()); ac.close && ac.close();
+  const rate = 16000, dur = Math.min(buf.duration, maxSec), len = Math.ceil(dur * rate);
+  const oc = new OfflineAudioContext(1, len, rate); const src = oc.createBufferSource(); src.buffer = buf; src.connect(oc.destination); src.start();
+  const d = (await oc.startRendering()).getChannelData(0);
+  let peak = 0; for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i])); const gain = peak > 0.05 ? Math.min(4, 0.9 / peak) : 1;
+  const out = new DataView(new ArrayBuffer(44 + d.length * 2)); const w = (o, s) => [...s].forEach((c, i) => out.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); out.setUint32(4, 36 + d.length * 2, true); w(8, 'WAVE'); w(12, 'fmt '); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+  out.setUint32(24, rate, true); out.setUint32(28, rate * 2, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true); w(36, 'data'); out.setUint32(40, d.length * 2, true);
+  for (let i = 0; i < d.length; i++) out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, d[i] * gain)) * 32767, true);
+  return { blob: new Blob([out], { type: 'audio/wav' }), dur: Math.round(dur) };
+}
+
+/* =================== VIEWER (what family see when they scan the QR) =================== */
+const QS = new URLSearchParams(location.search);
+async function viewer(id) {
+  document.body.classList.add('nonav'); $('#nav').remove(); $('#hdr').remove();
+  const m = $('#main'); m.innerHTML = `<div class="card muted">Opening…</div>`;
+  let P; try { P = await rpc('sp_get', { p_id: id }); } catch (e) { m.innerHTML = `<div class="card">Couldn't open this Story Print. Check your signal and try again.</div>`; return; }
+  if (!P || !P.photo_path) { m.innerHTML = `<div class="card">This Story Print isn't ready yet, or has been removed.</div>`; return; }
+  const spots = (P.spots || []).filter(s => s.audio);
+  document.title = (P.title || 'Story Print') + ' – Story Prints';
+  let cur = -1, audio = new Audio(), all = false;
+  const draw = () => {
+    let h = `<div class="viewerHead"><h1>${esc(P.title || 'A Story Print')}</h1><p class="muted" style="margin:4px 0 0">${spots.length ? 'Tap a glowing spot to hear its story' : 'No stories recorded yet'}</p></div>
+      <div class="photo" id="vp"><img src="${PUB(P.photo_path)}" alt="${esc(P.title || 'Photo')}">`;
+    spots.forEach((s, i) => h += `<button class="spot ${i === cur ? 'on' : ''}" data-i="${i}" style="left:${Math.min(92, Math.max(8, s.x / 10))}%;top:${Math.min(90, Math.max(8, s.y / 10))}%" aria-label="Play: ${esc(s.label)}"><span class="dot"></span><span class="lab">${esc(s.label)}</span></button>`);
+    if (cur >= 0) h += `<div class="caption"><button class="btn sm" id="vStop">■</button><div style="flex:1"><b>${esc(spots[cur].label)}</b><div class="bar"><i id="vBar"></i></div></div></div>`;
+    h += `</div>${spots.length > 1 ? `<button class="btn full" style="margin-top:12px" id="vAll">▶ Play all the stories</button>` : ''}
+      <p class="muted small" style="text-align:center;margin-top:18px">Made with Story Prints</p>`;
+    m.innerHTML = h;
+    m.querySelectorAll('.spot').forEach(b => b.onclick = () => { all = false; play(+b.dataset.i); });
+    const st = $('#vStop'); if (st) st.onclick = () => { all = false; audio.pause(); cur = -1; draw(); };
+    const va = $('#vAll'); if (va) va.onclick = () => { all = true; play(0); };
+  };
+  const play = i => { cur = i; audio.pause(); audio = new Audio(PUB(spots[i].audio)); audio.ontimeupdate = () => { const b = $('#vBar'); if (b && audio.duration) b.style.width = (audio.currentTime / audio.duration * 100) + '%'; };
+    audio.onended = () => { if (all && cur < spots.length - 1) play(cur + 1); else { cur = -1; draw(); } }; draw(); audio.play().catch(() => toast('Tap again to play')); };
+  draw();
+}
+
+/* =================== MAKER =================== */
+let tab = 'home', E = null; // E = print being edited: {id, token, title, photo_path, spots, url}
+const SYSG = `You help people turn a family photo into a "Story Print": they record a short spoken memory for things in the photo. Suggest spots worth a story. Never guess anyone's name or identity – describe people only by position or what they're wearing or doing.`;
+function show(t) { tab = t; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => { E = null; show(b.dataset.tab); });
+function render() { if (tab === 'settings') return renderSettings(); if (E) return renderEditor(); renderHome(); }
+
+function renderHome() {
+  let h = `<div class="card"><h2>Give a photo its voice</h2><p class="muted">Pick a photo, tap the people and things in it, and record the story behind each one – Nan remembering her first car, Grandad on his wedding day. Print the photo with its QR code; anyone who scans it can tap and listen.</p>
+    <button class="btn full" id="bNew">➕ New Story Print</button></div>`;
+  if (MINE.length) h += `<h2 style="margin:18px 2px 0">My Story Prints</h2>` + MINE.map(p => `<div class="card mine" data-id="${p.id}"><img src="${p.thumb || 'icon-192.png'}" alt=""><div><b>${esc(p.title || 'Untitled')}</b><div class="small muted">${p.n || 0} stor${p.n === 1 ? 'y' : 'ies'} · tap to edit</div></div></div>`).join('');
+  $('#main').innerHTML = h;
+  $('#bNew').onclick = () => $('#inPhoto').click();
+  document.querySelectorAll('.mine').forEach(c => c.onclick = () => openPrint(c.dataset.id));
+}
+async function newPrint(file) {
+  let s; try { s = ST.shrink(await ST.loadImg(file), 1800, .86); } catch (e) { toast(e.message); return; }
+  const m = $('#main'); m.innerHTML = `<div class="card"><h2>Name this Story Print</h2><img src="${s.url}" alt="" style="width:100%;border-radius:10px;margin-bottom:10px">
+    <label class="f">Title<input id="tTitle" placeholder="e.g. Nan & Grandad's wedding, 1968" maxlength="120"></label><button class="btn full" style="margin-top:12px" id="tGo">Create</button></div>`;
+  $('#tTitle').focus();
+  $('#tGo').onclick = async () => {
+    const title = $('#tTitle').value.trim(); $('#tGo').disabled = true; $('#tGo').textContent = 'Saving…';
+    try {
+      const c = await rpc('sp_create', { p_title: title });
+      const blob = await (await fetch(s.url)).blob();
+      const path = await upload(`${c.id}/photo-${Date.now()}.jpg`, blob, 'image/jpeg');
+      await rpc('sp_update', { p_id: c.id, p_token: c.token, p_title: title, p_photo_path: path, p_spots: [] });
+      const thumb = ST.shrink(s.canvas, 200, .7).url;
+      MINE.unshift({ id: c.id, token: c.token, title, thumb, n: 0 }); saveMine();
+      E = { id: c.id, token: c.token, title, photo_path: path, spots: [], url: s.url, sel: -1 }; tab = 'home'; render();
+      toast('Now tap the photo to add a story');
+    } catch (e) { toast(e.message); $('#tGo').disabled = false; $('#tGo').textContent = 'Create'; }
+  };
+}
+async function openPrint(id) {
+  const mine = MINE.find(p => p.id === id); $('#main').innerHTML = `<div class="card muted">Opening…</div>`;
+  try { const P = await rpc('sp_get', { p_id: id }); if (!P) { toast('That print was removed'); MINE = MINE.filter(p => p.id !== id); saveMine(); return renderHome(); }
+    E = { id, token: mine.token, title: P.title, photo_path: P.photo_path, spots: P.spots || [], url: PUB(P.photo_path), sel: -1 }; render(); }
+  catch (e) { toast(e.message); renderHome(); }
+}
+async function saveSpots() {
+  const ok = await rpc('sp_update', { p_id: E.id, p_token: E.token, p_title: E.title, p_photo_path: null, p_spots: E.spots.map(({ id, label, x, y, audio, dur }) => ({ id, label, x, y, audio: audio || null, dur: dur || 0 })) });
+  if (!ok) throw new Error("Couldn't save – this phone doesn't have the edit key for this print.");
+  const m = MINE.find(p => p.id === E.id); if (m) { m.n = E.spots.filter(s => s.audio).length; m.title = E.title; saveMine(); }
+}
+
+let REC = null; // {mr, chunks, t0, timer}
+function renderEditor() {
+  const s = E.spots[E.sel];
+  let h = `<div class="row" style="justify-content:space-between;margin-top:8px"><button class="btn ghost sm" id="eBack">◀ My prints</button><button class="btn sm" id="eShare">Share & print</button></div>
+    <h2 class="title" style="margin:14px 2px 0;font-size:22px">${esc(E.title || 'Untitled')}</h2>
+    <div class="photo" id="ep"><img src="${E.url}" alt="">`;
+  E.spots.forEach((p, i) => h += `<button class="spot ${p.audio ? '' : 'empty'} ${i === E.sel ? 'on' : ''}" data-i="${i}" style="left:${Math.min(92, Math.max(8, p.x / 10))}%;top:${Math.min(90, Math.max(8, p.y / 10))}%"><span class="dot"></span><span class="lab">${esc(p.label || 'New spot')}</span></button>`);
+  if (E.busy) h += `<div class="busy"><span class="spin"></span><span>${esc(E.busy)}</span></div>`;
+  h += `</div>`;
+  if (!s) h += `<p class="muted small" style="margin:8px 2px">Tap anywhere on the photo to add a story spot there. Grey spots don't have a recording yet and stay hidden from viewers.</p>
+    <div class="btns"><button class="btn ghost" id="eSuggest">✨ Suggest spots</button><button class="btn ghost" id="eTitle">✏️ Rename</button></div>`;
+  else h += `<div class="card panel"><label class="f">What's this?<input id="sLabel" maxlength="40" value="${esc(s.label || '')}" placeholder="e.g. Grandad's Morris Minor"></label>
+      ${s.audio ? `<audio controls src="${PUB(s.audio)}"></audio>` : ''}${s.draft ? `<audio controls src="${s.draft.url}"></audio><p class="small muted" style="margin:4px 0 0">New recording – ${s.draft.dur}s. Press Save to keep it.</p>` : ''}
+      ${REC ? `<div class="rec"><span class="recdot"></span><b id="recT">0:00</b><span class="muted small">Recording – up to 2½ minutes</span></div><button class="btn full" style="margin-top:10px;background:#ff4d3d;color:#fff" id="sStop">■ Stop</button>`
+        : `<div class="btns" style="margin-top:10px"><button class="btn" id="sRec">🎙️ ${s.audio || s.draft ? 'Record again' : 'Record story'}</button><button class="btn ghost" id="sFile">🎵 Use a sound file</button></div>`}
+      <div class="btns" style="margin-top:10px"><button class="btn" id="sSave" ${REC ? 'disabled' : ''}>💾 Save</button><button class="btn ghost" id="sDone">Close</button></div>
+      <button class="btn ghost full" style="margin-top:10px;color:#ff9a8f" id="sDel">Delete this spot</button></div>`;
+  $('#main').innerHTML = h;
+  $('#eBack').onclick = () => { stopRec(true); E = null; renderHome(); };
+  $('#eShare').onclick = renderShare;
+  $('#ep').onclick = e => { if (E.busy || REC) return; const t = e.target.closest('.spot'); if (t) { E.sel = +t.dataset.i; return renderEditor(); }
+    const r = e.currentTarget.getBoundingClientRect(); E.spots.push({ id: 's' + Date.now().toString(36), label: '', x: Math.round((e.clientX - r.left) / r.width * 1000), y: Math.round((e.clientY - r.top) / r.height * 1000) }); E.sel = E.spots.length - 1; renderEditor(); setTimeout(() => { const l = $('#sLabel'); if (l) l.focus(); }, 50); };
+  if (!s) {
+    $('#eSuggest').onclick = suggest;
+    $('#eTitle').onclick = () => { const m = $('#main'); m.insertAdjacentHTML('beforeend', `<div class="card"><label class="f">New title<input id="rt" value="${esc(E.title)}" maxlength="120"></label><button class="btn full" style="margin-top:10px" id="rtGo">Save title</button></div>`); $('#rt').focus(); $('#rtGo').onclick = async () => { E.title = $('#rt').value.trim(); try { await saveSpots(); toast('Saved'); } catch (er) { toast(er.message); } renderEditor(); }; };
+    return;
+  }
+  $('#sLabel').oninput = e => s.label = e.target.value;
+  if ($('#sRec')) $('#sRec').onclick = startRec;
+  if ($('#sStop')) $('#sStop').onclick = () => stopRec(false);
+  if ($('#sFile')) $('#sFile').onclick = () => $('#inAudio').click();
+  $('#sSave').onclick = saveSpot;
+  $('#sDone').onclick = () => { if (!s.audio && !s.draft && !s.label) E.spots.splice(E.sel, 1); E.sel = -1; renderEditor(); };
+  $('#sDel').onclick = async e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Tap again to delete'; return; } E.spots.splice(E.sel, 1); E.sel = -1; try { await saveSpots(); } catch (er) { toast(er.message); } renderEditor(); };
+}
+async function startRec() {
+  if (!navigator.mediaDevices || !window.MediaRecorder) { toast("This browser can't record – use a sound file instead"); return; }
+  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch (e) { toast('Microphone blocked – allow it in the browser settings'); return; }
+  const mr = new MediaRecorder(stream); const chunks = []; mr.ondataavailable = e => e.data.size && chunks.push(e.data);
+  REC = { mr, chunks, stream, t0: Date.now() }; mr.start(); renderEditor();
+  REC.timer = setInterval(() => { const s = Math.floor((Date.now() - REC.t0) / 1000); const t = $('#recT'); if (t) t.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); if (s >= 150) stopRec(false); }, 250);
+}
+function stopRec(discard) {
+  if (!REC) return; const R = REC; REC = null; clearInterval(R.timer);
+  R.mr.onstop = async () => { R.stream.getTracks().forEach(t => t.stop()); if (discard) return; await useAudio(new Blob(R.chunks, { type: R.mr.mimeType || 'audio/webm' })); };
+  R.mr.stop();
+}
+async function useAudio(blob) {
+  const s = E.spots[E.sel]; if (!s) return; E.busy = 'Preparing the recording…'; renderEditor();
+  try { const w = await toWav(blob); if (w.dur < 1) throw new Error('That was too short – try again'); s.draft = { blob: w.blob, url: URL.createObjectURL(w.blob), dur: w.dur }; }
+  catch (e) { toast(e.message.includes('short') ? e.message : "Couldn't use that sound – try recording instead"); }
+  E.busy = ''; renderEditor();
+}
+async function saveSpot() {
+  const s = E.spots[E.sel]; s.label = ($('#sLabel').value || '').trim() || 'A story';
+  E.busy = 'Saving…'; renderEditor();
+  try {
+    if (s.draft) { s.audio = await upload(`${E.id}/a-${s.id}-${Date.now()}.wav`, s.draft.blob, 'audio/wav'); s.dur = s.draft.dur; delete s.draft; }
+    await saveSpots(); toast(s.audio ? 'Story saved' : 'Saved – record a story to make it show');
+    E.sel = -1;
+  } catch (e) { toast(e.message); }
+  E.busy = ''; renderEditor();
+}
+async function suggest() {
+  if (!ST.keyInfo().key) { toast('Add your Gemini key in Settings first'); return; }
+  E.busy = 'Looking for stories in the photo…'; renderEditor();
+  try {
+    const im = await ST.loadImg(E.url).catch(() => null); let b64;
+    if (im) { try { b64 = ST.shrink(im, 1024).b64; } catch (e) {} }
+    if (!b64) { const bl = await (await fetch(E.url)).blob(); b64 = ST.shrink(await ST.loadImg(bl), 1024).b64; }
+    const r = await ST.gemini(SYSG, [ST.imgPart(b64), { text: `Suggest up to 8 spots in this photo that might have a story behind them – people (by position or clothing only), pets, vehicles, buildings, objects, places. Skip anything that already has a spot near it: ${JSON.stringify(E.spots.map(s => [s.x, s.y]))}.
+JSON: {"spots":[{"label":"2–4 words","box_2d":[ymin,xmin,ymax,xmax] 0–1000}]}` }]);
+    (r.spots || []).forEach((p, i) => { if (!Array.isArray(p.box_2d)) return; const b = p.box_2d; E.spots.push({ id: 's' + Date.now().toString(36) + i, label: p.label || '', x: Math.round((b[1] + b[3]) / 2), y: Math.round((b[0] + b[2]) / 2) }); });
+    await saveSpots(); toast('Tap a grey spot to record its story');
+  } catch (e) { toast(ST.errMsg(e)); }
+  E.busy = ''; renderEditor();
+}
+async function renderShare() {
+  const link = LINK(E.id), n = E.spots.filter(s => s.audio).length;
+  const m = $('#main'); m.innerHTML = `<button class="btn ghost sm" id="shBack" style="margin-top:8px">◀ Back to editing</button>
+    <div class="card"><h2>Share “${esc(E.title || 'Untitled')}”</h2><p class="muted small">${n} recorded stor${n === 1 ? 'y' : 'ies'}. Anyone with the link or QR code can listen – only this phone can edit.</p>
+      <div style="text-align:center"><div class="qrbox" id="qr"></div></div>
+      <p class="small" style="word-break:break-all;text-align:center"><a href="${link}" target="_blank" rel="noopener">${esc(link)}</a></p>
+      <div class="btns"><button class="btn ghost" id="shCopy">📋 Copy link</button><a class="btn ghost" href="${link}" target="_blank" rel="noopener">👀 Preview</a></div>
+      <button class="btn full" style="margin-top:10px" id="shCard">🖼️ Download print with QR</button>
+      <p class="muted small" style="margin:10px 0 0">The print file has the photo with a strip underneath holding the title and the QR code – ready for FreePrints, a photo book or a frame.</p></div>`;
+  $('#shBack').onclick = renderEditor; $('#shCopy').onclick = () => ST.copy(link);
+  try { const q = await qrCanvas(link, 6); q.style.width = '200px'; q.style.height = '200px'; $('#qr').appendChild(q); } catch (e) { $('#qr').textContent = "QR couldn't load – check signal"; }
+  $('#shCard').onclick = async () => {
+    try {
+      const im = await ST.loadImg(E.url); const W = 1800, ph = Math.round(im.naturalHeight * W / im.naturalWidth), strip = 380;
+      const c = document.createElement('canvas'); c.width = W; c.height = ph + strip; const g = c.getContext('2d');
+      g.fillStyle = '#fbf6ee'; g.fillRect(0, 0, W, c.height);
+      try { g.drawImage(im, 0, 0, W, ph); } catch (e) {}
+      const q = await qrCanvas(link, 10); const qs = 300; g.drawImage(q, W - qs - 50, ph + 40, qs, qs);
+      g.fillStyle = '#2a1a08'; g.font = '700 64px Fraunces, Georgia, serif'; g.textBaseline = 'top';
+      const words = (E.title || 'Our Story Print').split(' '); let line = '', y = ph + 60; for (const w of words) { const t = line ? line + ' ' + w : w; if (g.measureText(t).width > W - qs - 160 && line) { g.fillText(line, 60, y); y += 76; line = w; } else line = t; } g.fillText(line, 60, y);
+      g.font = '500 40px system-ui, sans-serif'; g.fillStyle = '#6b5440'; g.fillText('Scan to hear the stories behind this photo', 60, ph + strip - 100);
+      const a = document.createElement('a'); a.download = (E.title || 'story-print').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') + '.jpg'; a.href = c.toDataURL('image/jpeg', .92); a.click();
+    } catch (e) { toast("Couldn't make the print file"); }
+  };
+}
+function renderSettings() {
+  $('#main').innerHTML = ST.keyCard() + `<div class="card"><h2>About your prints</h2><p class="muted small">Photos and recordings are stored online so family can play them from the QR code. Only this phone holds the edit keys for your prints, so keep using it to edit them.</p></div>`;
+  ST.bindKeyCard(renderSettings);
+}
+$('#inPhoto').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) newPrint(f); };
+$('#inAudio').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) useAudio(f); };
+const pid = QS.get('p');
+if (pid) viewer(pid); else show('home');
+}
+</script>
+</body>
+</html>

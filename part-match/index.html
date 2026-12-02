@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14202e">
+<title>Part Match</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#101a26;--card:#18263a;--card2:#21324a;--line:#2c4260;--ink:#eef3f9;--muted:#9db0c8;--accent:#ff8a2a;--accent-ink:#2a1300;--nav:#0b131d}
+.big{font-size:24px;font-weight:800;line-height:1.15}
+.shops{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
+.shops a{display:flex;align-items:center;justify-content:center;min-height:46px;border-radius:10px;background:var(--card2);border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}
+.opt{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:10px 0;border-top:1px solid var(--line)}
+.opt:first-child{border-top:0}
+.opt b.p{font-size:18px;text-align:right;white-space:nowrap}
+ol.steps{margin:6px 0 0;padding-left:22px}ol.steps li{margin:4px 0}
+.safety{background:#3a1d12;border:1px solid #8a3d1f;border-radius:12px;padding:10px 12px;margin-top:10px;font-size:15px}
+.hist{display:grid;grid-template-columns:60px 1fr;gap:12px;align-items:center;cursor:pointer}
+.hist img{width:60px;height:60px;border-radius:10px;object-fit:cover;background:#000}
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" alt=""><h1>Part Match</h1><div class="sub">Snap it · name it · buy it</div></header>
+<main id="main"></main>
+<nav>
+  <button data-tab="match" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Match</button>
+  <button data-tab="hist"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>My parts</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
+</nav>
+<input type="file" id="inCam" accept="image/*" capture="environment" class="hide">
+<input type="file" id="inGal" accept="image/*" class="hide">
+<input type="file" id="inMore" accept="image/*" capture="environment" class="hide">
+<script src="../shared/st.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+const KEY = 'partmatch_v1';
+let H = []; try { H = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
+const saveH = () => { try { localStorage.setItem(KEY, JSON.stringify(H.slice(0, 40))); } catch (e) { H = H.slice(0, 15); try { localStorage.setItem(KEY, JSON.stringify(H)); } catch (e2) {} } };
+let tab = 'match', P = null, fromText = '';
+
+const SYS = `You are an experienced UK handyman, appliance engineer and parts counter assistant. People send photos of a broken, missing or worn-out part (bulbs, batteries, fuses, filters, hoover belts and bags, screws, bolts, washers, fittings, plugs, chargers, remote controls, car bulbs and wiper blades, bike parts, tap cartridges, toilet parts, hinges, etc.) and you tell them exactly what it is so they can buy the right replacement in the UK.
+Read every marking you can see (numbers, codes, wattage, voltage, sizes, fitting types, model plates). Use standard UK names and fitting codes (e.g. GU10, B22 bayonet, E14 small screw, CR2032, 13A BS1362 fuse, M6 x 20 bolt). Never guess a model number you can't read – say what to look for instead. If something affects safety (mains wiring, gas, car brakes or lights, child-safety), say so briefly.`;
+const SHOPS = [
+  ['Amazon', q => 'https://www.amazon.co.uk/s?k=' + q], ['eBay', q => 'https://www.ebay.co.uk/sch/i.html?_nkw=' + q],
+  ['Screwfix', q => 'https://www.screwfix.com/search?search=' + q], ['Toolstation', q => 'https://www.toolstation.com/search?q=' + q],
+  ['B&Q', q => 'https://www.diy.com/search?term=' + q], ['Argos', q => 'https://www.argos.co.uk/search/' + q + '/'],
+  ['Google Shopping', q => 'https://www.google.com/search?tbm=shop&q=' + q], ['Google', q => 'https://www.google.com/search?q=' + q]];
+
+function render() { ({ match: renderMatch, hist: renderHist, settings: renderSettings })[tab](); }
+function show(t) { tab = t; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.tab));
+
+function renderMatch() {
+  const m = $('#main'); let h = '';
+  if (!ST.keyInfo().key) h += `<div class="card"><b>Add your Gemini key</b><p class="muted small">Part Match uses Google Gemini to look at photos. Open Settings to add it – if Flip Check or Poco a Poco already has it on this phone, it's used automatically.</p></div>`;
+  if (!P) {
+    h += `<div class="card"><h2>What part do you need?</h2><p class="muted">Photograph the broken or missing part – a bulb, battery, fuse, filter, screw, belt, cartridge… Part Match tells you exactly what it is and where to buy one.</p>
+      <label class="f">What's it from? (optional, helps a lot)<input id="from" placeholder="e.g. Henry hoover, kitchen spotlight, Ford Focus" value="${esc(fromText)}"></label>
+      <div class="btns" style="margin-top:12px"><button class="btn" id="bCam">📷 Take photo</button><button class="btn ghost" id="bGal">🖼️ Gallery</button></div>
+      <p class="muted small" style="margin:10px 0 0">Tip: get close, in good light, with any numbers or markings showing. Put a coin next to it for size.</p></div>`;
+    m.innerHTML = h; bindStart(); return;
+  }
+  h += ST.photoHTML(P.url, P.feats, P.sel, { busy: P.busy, pt: P.pt });
+  if (P.err) h += `<div class="card" style="color:#ff9a8f">${esc(P.err)}</div>`;
+  const r = P.r;
+  if (r && !P.busy) {
+    if (P.sel >= 0 && P.feats[P.sel] && P.feats[P.sel].note) h += `<div class="card" style="border-color:var(--accent)"><b>${esc(P.feats[P.sel].label)}</b><div>${esc(P.feats[P.sel].note)}</div></div>`;
+    else if (P.feats.length) h += `<p class="muted small" style="margin:8px 2px">Tap a label to see what it tells you, or tap any other bit of the photo to ask about it.</p>`;
+    h += `<div class="card"><div class="big">${esc(r.name || 'Not sure')}</div><div style="margin-top:4px">${esc(r.what || '')}</div>
+      ${r.confidence === 'low' ? '<div style="margin-top:8px"><span class="chip warn">⚠ Not certain – add a photo of the markings or model plate</span></div>' : ''}
+      ${(r.specs || []).length ? `<dl class="kv" style="margin-top:12px">${r.specs.map(s => `<dt>${esc(s.label)}</dt><dd>${esc(s.value)}</dd>`).join('')}</dl>` : ''}
+      ${r.safety ? `<div class="safety">⚠️ ${esc(r.safety)}</div>` : ''}</div>`;
+    if ((r.check || []).length) h += `<div class="card"><h2>Check before you buy</h2><ul style="margin:0;padding-left:20px">${r.check.map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>`;
+    const q = encodeURIComponent(r.search || r.name || '');
+    h += `<div class="card"><h2>Buy a replacement</h2><p class="muted small" style="margin:0">Searching for: <b>${esc(r.search || r.name)}</b></p>
+      <div class="shops">${SHOPS.map(([n, f]) => `<a href="${f(q)}" target="_blank" rel="noopener">${n}</a>`).join('')}</div>
+      <button class="btn full" style="margin-top:12px" id="bPrices">🔎 Find prices now</button>
+      ${P.prices ? pricesHTML(P.prices) : ''}</div>`;
+    if ((r.fit || []).length) h += `<div class="card"><h2>Fitting it</h2><ol class="steps">${r.fit.map(s => `<li>${esc(s)}</li>`).join('')}</ol></div>`;
+    h += `<div class="btns"><button class="btn ghost" id="bMore">➕ Photo of markings</button><button class="btn ghost" id="bCopy">📋 Copy part name</button></div>`;
+  }
+  h += `<div class="btns" style="margin-top:10px"><button class="btn ghost" id="bNew">📷 New part</button><button class="btn ghost" id="bGal">🖼️ Gallery</button></div>`;
+  m.innerHTML = h; bindStart();
+  ST.bindPhoto(i => { P.sel = P.sel === i ? -1 : i; renderMatch(); }, (x, y) => { if (!P.busy && P.r) askPoint(x, y); });
+  const b = id => $(id);
+  if (b('#bPrices')) b('#bPrices').onclick = findPrices;
+  if (b('#bMore')) b('#bMore').onclick = () => $('#inMore').click();
+  if (b('#bCopy')) b('#bCopy').onclick = () => ST.copy(r.search || r.name);
+  if (b('#bNew')) b('#bNew').onclick = () => { P = null; renderMatch(); };
+}
+function pricesHTML(p) {
+  if (p.none) return `<p class="muted small" style="margin:10px 0 0">${esc(p.none)}</p>`;
+  return `<div style="margin-top:12px">${(p.options || []).map(o => `<div class="opt"><div><b>${esc(o.shop)}</b><div class="small">${esc(o.product)}</div>${o.note ? `<div class="small muted">${esc(o.note)}</div>` : ''}</div><b class="p">${esc(o.price)}</b></div>`).join('')}</div>
+    ${p.tip ? `<p class="small" style="margin:8px 0 0">💡 ${esc(p.tip)}</p>` : ''}
+    ${(p._sources || []).length ? `<div class="src small muted" style="margin-top:6px">Sources: ${p._sources.map(s => `<a href="${esc(s.uri)}" target="_blank" rel="noopener">${esc(s.title || 'link')}</a>`).join(' · ')}</div>` : ''}
+    <p class="muted small" style="margin:6px 0 0">Prices found online just now – check on the shop's site before buying.</p>`;
+}
+function bindStart() {
+  const c = $('#bCam'), g = $('#bGal'), f = $('#from');
+  if (c) c.onclick = () => $('#inCam').click(); if (g) g.onclick = () => $('#inGal').click();
+  if (f) f.oninput = () => fromText = f.value;
+}
+
+const FIELDS = `"name" (the exact replacement to ask for, e.g. "GU10 LED bulb, 5W warm white" or "Henry HVR160 hoover bags (NVM-1CH)"), "what" (one plain sentence on what it is and what it does), "specs" (array of {"label","value"} – the details that matter for buying: fitting, size, voltage, wattage, colour temperature, thread, length, model it fits…), "search" (the best short search phrase to find it in UK shops), "check" (array of short things to check or measure before buying), "fit" (array of 1–5 short steps to fit it, [] if obvious), "safety" ("" or one short sentence if it involves mains electrics, gas, car safety or similar), "confidence" ("high","medium" or "low"), "features" (array of up to 6 {"label": 1–3 words, "note": what this marking or feature tells you, "box_2d": [ymin,xmin,ymax,xmax] 0–1000} for the identifying markings and parts visible in the first photo)`;
+async function identify(extra) {
+  const parts = [ST.imgPart(P.b64)]; (P.more || []).forEach(m => parts.push(ST.imgPart(m)));
+  parts.push({ text: `${P.more && P.more.length ? 'The first photo shows the part; the others show its markings, label or the thing it came from.' : 'Photo of the part.'}${P.from ? ' It is from: ' + P.from + '.' : ''}${extra || ''}
+Identify the part so the person can buy the right replacement in the UK. Give ${FIELDS}.
+JSON: {...}` });
+  const r = await ST.gemini(SYS, parts);
+  P.r = r; P.feats = (r.features || []).filter(f => f && f.label && Array.isArray(f.box_2d) && f.box_2d.length === 4); P.sel = -1; P.prices = null;
+  saveHist();
+}
+async function newPhoto(file) {
+  let s; try { s = ST.shrink(await ST.loadImg(file), 1280); } catch (e) { toast(e.message); return; }
+  P = { url: s.url, b64: s.b64, from: fromText.trim(), feats: [], sel: -1, busy: 'Working out what it is…', err: '', r: null, more: [], canvasImg: s.canvas }; show('match');
+  try { await identify(); } catch (e) { P.err = ST.errMsg(e); }
+  P.busy = ''; if (tab === 'match') renderMatch();
+}
+async function morePhoto(file) {
+  if (!P) return; let s; try { s = ST.shrink(await ST.loadImg(file), 1280); } catch (e) { toast(e.message); return; }
+  P.more.push(s.b64); P.busy = 'Reading the markings…'; P.err = ''; renderMatch();
+  try { await identify(' Use the markings to be as exact as possible.'); toast('Updated'); } catch (e) { P.err = ST.errMsg(e); }
+  P.busy = ''; if (tab === 'match') renderMatch();
+}
+async function askPoint(x, y) {
+  P.busy = 'Looking at that bit…'; P.pt = [x, y]; renderMatch();
+  try { const r = await ST.gemini(SYS, [ST.imgPart(P.b64), { text: `This part was identified as: ${P.r.name}. What is at the point x=${Math.round(x)}, y=${Math.round(y)} (0–1000, x from left, y from top), and what does it tell you about buying a replacement?
+JSON: {"label":"1–3 words","note":"one or two short sentences","box_2d":[ymin,xmin,ymax,xmax]}` }]);
+    if (r && r.label) { if (!Array.isArray(r.box_2d) || r.box_2d.length !== 4) r.box_2d = [y - 50, x - 50, y + 50, x + 50]; r.pt = [x, y]; P.feats.push(r); P.sel = P.feats.length - 1; }
+  } catch (e) { P.err = ST.errMsg(e); }
+  P.busy = ''; P.pt = null; if (tab === 'match') renderMatch();
+}
+async function findPrices() {
+  P.busy = 'Searching UK shops…'; renderMatch();
+  try { P.prices = await ST.gemini(SYS, [{ text: `Use Google Search to find where to buy this in the UK right now and what it costs: "${P.r.search || P.r.name}"${P.r.specs ? ' (' + P.r.specs.map(s => s.label + ': ' + s.value).join(', ') + ')' : ''}.
+Prefer well-known UK shops (Amazon UK, Screwfix, Toolstation, B&Q, Argos, eBay UK, the maker's own site). Give 3–6 options, cheapest sensible first, and note pack sizes so prices compare fairly.
+Reply with ONLY a JSON object: {"options":[{"shop":"","product":"short product name","price":"£x.xx (pack of n)","note":"optional short note"}],"tip":"one short buying tip"}` }], { search: true, temp: 0.1 }); }
+  catch (e) { P.prices = { none: e.message === 'SEARCHOFF' ? "Live search isn't available on this key – use the shop buttons above." : ST.errMsg(e) }; }
+  P.busy = ''; saveHist(); if (tab === 'match') renderMatch();
+}
+function saveHist() {
+  if (!P || !P.r) return;
+  const thumbC = ST.shrink(P.canvasImg, 700, .7);
+  const e = { id: P.id || (P.id = 'p' + Date.now().toString(36)), date: ST.today(), url: thumbC.url, r: P.r, feats: P.feats, prices: P.prices || null, from: P.from };
+  H = H.filter(x => x.id !== e.id); H.unshift(e); saveH();
+}
+
+function renderHist() {
+  let h = `<div class="card"><h2>My parts</h2><p class="muted small" style="margin:0">Every part you've matched, so you can buy it again.</p></div>`;
+  if (!H.length) h += `<div class="card muted">Nothing yet. Match a part and it'll be kept here.</div>`;
+  H.forEach(e => h += `<div class="card hist" data-id="${e.id}"><img src="${e.url}" alt=""><div><b>${esc(e.r.name || '')}</b><div class="small muted">${esc(e.from ? e.from + ' · ' : '')}${esc(e.date)}</div></div></div>`);
+  $('#main').innerHTML = h;
+  document.querySelectorAll('.hist').forEach(c => c.onclick = async () => { const e = H.find(x => x.id === c.dataset.id); const im = await ST.loadImg(e.url); const s = ST.shrink(im, 1280);
+    P = { canvasImg: im, id: e.id, url: e.url, b64: s.b64, from: e.from, feats: e.feats || [], sel: -1, busy: '', err: '', r: e.r, prices: e.prices, more: [] }; show('match'); });
+}
+function renderSettings() {
+  $('#main').innerHTML = ST.keyCard() + `<div class="card"><h2>My parts list</h2><p class="muted small">${H.length} part${H.length === 1 ? '' : 's'} saved on this phone.</p><button class="btn ghost full" id="clr">Clear the list</button></div>`;
+  ST.bindKeyCard(renderSettings);
+  $('#clr').onclick = e => { if (e.target.dataset.sure) { H = []; saveH(); toast('Cleared'); renderSettings(); } else { e.target.dataset.sure = 1; e.target.textContent = 'Tap again to clear'; } };
+}
+const onPick = fn => e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) fn(f); };
+$('#inCam').onchange = onPick(newPhoto); $('#inGal').onchange = onPick(newPhoto); $('#inMore').onchange = onPick(morePhoto);
+show('match');
+}
+</script>
+</body>
+</html>
