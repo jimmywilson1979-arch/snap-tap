@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2a2420">
+<title>Photo Rescue</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#211c18;--card:#2d2621;--card2:#3a312a;--line:#544638;--ink:#fbf5ee;--muted:#cfbfae;--accent:#7fd3c4;--accent-ink:#00302a;--nav:#18140f}
+.stage{position:relative;margin-top:12px;border-radius:12px;overflow:hidden;touch-action:none;background:#000}
+.stage canvas{display:block;width:100%}
+.handle{position:absolute;top:0;bottom:0;width:4px;background:#fff;transform:translateX(-2px);pointer-events:none;box-shadow:0 0 8px #000a}
+.handle::after{content:"before ◀ ▶ after";position:absolute;top:10px;left:50%;transform:translateX(-50%);background:#fff;color:#222;font:700 11px system-ui;padding:4px 8px;border-radius:99px;white-space:nowrap}
+.tog{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.tog:first-child{border-top:0}
+input[type=range]{padding:0;accent-color:var(--accent)}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent)}
+</style>
+</head>
+<body class="nonav">
+<header><img src="icon-192.png" alt=""><h1>Photo Rescue</h1><div class="sub">Bring old photos back to life</div></header>
+<main id="main"></main>
+<input type="file" id="inCam" accept="image/*" capture="environment" class="hide">
+<input type="file" id="inGal" accept="image/*" class="hide">
+<script src="../shared/st.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+let SRC = null, OUT = null, AI = null, wipe = .5, busy = '', O = { fade: true, cast: true, dust: 50, sharp: 40, bw: false, warm: 0 };
+function process() {
+  const W = SRC.width, H = SRC.height, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(SRC, 0, 0);
+  const id = g.getImageData(0, 0, W, H), d = id.data, N = W * H;
+  if (O.dust > 0) { // spots & thin scratches: pixels far from their neighbourhood median
+    const L = new Float32Array(N); for (let i = 0; i < N; i++) L[i] = d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11;
+    const thr = 70 - O.dust * .5, med = (a) => { a.sort((x, y) => x - y); return a[a.length >> 1]; }, src = new Uint8ClampedArray(d);
+    for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) { const i = y * W + x; let mn = 1e9, mx = -1; const nb = [];
+      for (let dy = -2; dy <= 2; dy += 2) for (let dx = -2; dx <= 2; dx += 2) { if (!dx && !dy) continue; const v = L[i + dy * W + dx]; nb.push(v); }
+      const m = med(nb); if (Math.abs(L[i] - m) > thr) { const k = i * 4; for (let ch = 0; ch < 3; ch++) { const vals = []; for (let dy = -2; dy <= 2; dy += 2) for (let dx = -2; dx <= 2; dx += 2) if (dx || dy) vals.push(src[(i + dy * W + dx) * 4 + ch]); d[k + ch] = med(vals); } } }
+  }
+  if (O.fade) { // stretch each channel between its 0.5% and 99.5% points
+    for (let ch = 0; ch < 3; ch++) { const h = new Uint32Array(256); for (let i = 0; i < N; i++) h[d[i * 4 + ch]]++; let lo = 0, hi = 255, a = 0; while (a < N * .005 && lo < 254) a += h[lo++]; a = 0; while (a < N * .005 && hi > 1) a += h[hi--];
+      if (hi - lo > 20) for (let i = 0; i < N; i++) d[i * 4 + ch] = (d[i * 4 + ch] - lo) * 255 / (hi - lo); }
+  }
+  if (O.cast) { let r = 0, gg = 0, b = 0; for (let i = 0; i < N; i++) { r += d[i * 4]; gg += d[i * 4 + 1]; b += d[i * 4 + 2]; } const m = (r + gg + b) / 3; const fr = m / r, fg = m / gg, fb = m / b;
+    for (let i = 0; i < N; i++) { d[i * 4] *= fr; d[i * 4 + 1] *= fg; d[i * 4 + 2] *= fb; } }
+  if (O.bw) for (let i = 0; i < N; i++) { const v = d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; }
+  if (O.warm) for (let i = 0; i < N; i++) { d[i * 4] += O.warm * .3; d[i * 4 + 2] -= O.warm * .3; }
+  g.putImageData(id, 0, 0);
+  if (O.sharp > 0) { const b = document.createElement('canvas'); b.width = W; b.height = H; const bg = b.getContext('2d', { willReadFrequently: true }); bg.filter = 'blur(1.4px)'; bg.drawImage(c, 0, 0);
+    const bd = bg.getImageData(0, 0, W, H).data, sd = g.getImageData(0, 0, W, H), dd = sd.data, k = O.sharp / 50;
+    for (let i = 0; i < dd.length; i += 4) for (let ch = 0; ch < 3; ch++) dd[i + ch] = dd[i + ch] + (dd[i + ch] - bd[i + ch]) * k; g.putImageData(sd, 0, 0); }
+  return c;
+}
+async function aiRestore(colour) {
+  const key = ST.keyInfo().key; if (!key) throw new Error('Add your Gemini key first.');
+  const s = ST.shrink(SRC, 1280, .9);
+  const prompt = colour ? 'Restore this old photograph and colourise it naturally and realistically, in the colours of its era. Remove scratches, dust, creases and tears, fix fading. Keep every face, person, pose, building and detail exactly the same – do not add or change anything.'
+    : 'Restore this old photograph: remove scratches, dust, creases and tears, fix fading and contrast, keep it looking like a genuine photo of its era. Keep every face, person, pose and detail exactly the same – do not add or change anything.';
+  for (const model of ['gemini-2.5-flash-image', 'gemini-2.5-flash-image-preview', 'gemini-2.0-flash-preview-image-generation']) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ contents: [{ role: 'user', parts: [ST.imgPart(s.b64), { text: prompt }] }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'] } }) });
+    if (!r.ok) { if ([400, 403, 404, 429].includes(r.status)) continue; throw new Error('Gemini error ' + r.status); }
+    const d = await r.json(); const part = ((d.candidates || [])[0]?.content?.parts || []).find(p => p.inlineData);
+    if (part) { const im = await ST.loadImg('data:' + (part.inlineData.mimeType || 'image/png') + ';base64,' + part.inlineData.data); const c = document.createElement('canvas'); c.width = SRC.width; c.height = SRC.height; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return c; }
+  }
+  throw new Error("Your Gemini key can't make pictures, so AI restore isn't available – the free fixes above still work.");
+}
+function home() {
+  $('#main').innerHTML = `<div class="card"><h2>Rescue an old photo</h2><p class="muted">Faded, scratched, dusty or colour-shifted? Photograph or scan the old print and fix it – then print it again, or use it in Then &amp; Now or a Story Print.</p>
+    <div class="btns"><button class="btn" id="bCam">📷 Photo of the print</button><button class="btn ghost" id="bGal">🖼️ Gallery / scan</button></div></div>
+    <div class="card small muted">Photographing a print: lay it flat by a window (no flash), hold the phone straight above it so there's no glare, and fill the frame. A scanner is even better.</div>` + (ST.keyInfo().key ? '' : ST.keyCard());
+  ST.bindKeyCard(home); $('#bCam').onclick = () => $('#inCam').click(); $('#bGal').onclick = () => $('#inGal').click();
+}
+function view() {
+  const after = AI || OUT;
+  $('#main').innerHTML = `<div class="stage" id="st"><canvas id="cv" width="${SRC.width}" height="${SRC.height}"></canvas><div class="handle" id="hd" style="left:${wipe * 100}%"></div>${busy ? `<div class="busy"><span class="spin"></span>${esc(busy)}</div>` : ''}</div>
+    <div class="btns" style="margin-top:12px"><button class="btn" id="bSave">💾 Save</button><button class="btn ghost" id="bPrint">🖨️ Print</button></div>
+    <div class="card"><div class="tog"><span>Fix fading &amp; contrast</span><input type="checkbox" id="oF" ${O.fade ? 'checked' : ''}></div>
+      <div class="tog"><span>Remove colour cast (yellow / pink)</span><input type="checkbox" id="oC" ${O.cast ? 'checked' : ''}></div>
+      <div class="tog"><span>Black &amp; white</span><input type="checkbox" id="oB" ${O.bw ? 'checked' : ''}></div>
+      <label class="f" style="margin-top:8px">Dust &amp; scratches<input type="range" id="oD" min="0" max="100" value="${O.dust}"></label>
+      <label class="f" style="margin-top:8px">Sharpen<input type="range" id="oS" min="0" max="100" value="${O.sharp}"></label>
+      <label class="f" style="margin-top:8px">Cool ◀ ▶ Warm<input type="range" id="oW" min="-40" max="40" value="${O.warm}"></label></div>
+    <div class="card"><h2>✨ AI restore</h2><p class="muted small" style="margin-top:0">Gemini repairs tears and creases and can add realistic colour. Needs a key with picture access. Check faces carefully – AI can change small details.</p>
+      <div class="btns"><button class="btn ghost" id="aR">Restore</button><button class="btn ghost" id="aC">Restore + colour</button></div>${AI ? `<button class="btn ghost full" style="margin-top:8px" id="aX">Back to the free fix</button>` : ''}</div>
+    <button class="btn ghost full" id="bNew">📷 Another photo</button>`;
+  const cv = $('#cv'), g = cv.getContext('2d'), paint = () => { g.drawImage(after, 0, 0); g.save(); g.beginPath(); g.rect(0, 0, cv.width * wipe, cv.height); g.clip(); g.drawImage(SRC, 0, 0); g.restore(); }; paint();
+  const st = $('#st'); let down = false; const slide = e => { const r = st.getBoundingClientRect(); wipe = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); $('#hd').style.left = wipe * 100 + '%'; paint(); };
+  st.onpointerdown = e => { down = true; st.setPointerCapture(e.pointerId); slide(e); }; st.onpointermove = e => { if (down) slide(e); }; st.onpointerup = () => down = false;
+  const re = async () => { busy = 'Fixing…'; view(); await ST.sleep(30); OUT = process(); busy = ''; view(); };
+  $('#oF').onchange = e => { O.fade = e.target.checked; re(); }; $('#oC').onchange = e => { O.cast = e.target.checked; re(); }; $('#oB').onchange = e => { O.bw = e.target.checked; re(); };
+  $('#oD').onchange = e => { O.dust = +e.target.value; re(); }; $('#oS').onchange = e => { O.sharp = +e.target.value; re(); }; $('#oW').onchange = e => { O.warm = +e.target.value; re(); };
+  const ai = colour => async () => { busy = colour ? 'Restoring and colouring…' : 'Restoring…'; view(); try { AI = await aiRestore(colour); } catch (e) { toast(e.message); } busy = ''; view(); };
+  $('#aR').onclick = ai(false); $('#aC').onclick = ai(true); if ($('#aX')) $('#aX').onclick = () => { AI = null; view(); };
+  $('#bSave').onclick = () => ST.download((AI || OUT).toDataURL('image/jpeg', .93), 'rescued-photo.jpg');
+  $('#bPrint').onclick = () => ST.printImage((AI || OUT).toDataURL('image/jpeg', .93), (AI || OUT).width > (AI || OUT).height);
+  $('#bNew').onclick = () => { SRC = OUT = AI = null; home(); };
+}
+const onPick = async e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return; try { const im = await ST.loadImg(f); SRC = ST.shrink(im, 2000, .92).canvas; AI = null; busy = 'Fixing…'; OUT = SRC; view(); await ST.sleep(30); OUT = process(); busy = ''; view(); } catch (er) { toast(er.message); } };
+$('#inCam').onchange = onPick; $('#inGal').onchange = onPick;
+home();
+}
+</script>
+</body>
+</html>

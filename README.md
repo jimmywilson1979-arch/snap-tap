@@ -20,6 +20,11 @@ Photo apps that share one engine: take a photo, Gemini finds and labels the thin
 - **photo-book/** – sort event photos into chapters in the order of the day; zip of numbered folders.
 - **recipe-book/** – transcribe handwritten recipe cards; print a family cookbook with the original cards.
 - **then-now/** – line up an old and new photo, slide between them, save the comparison.
+- **car-guard/** – walk-round video of a hire car; damage found and time-stamped at pick-up, new damage flagged at drop-off; printable report.
+- **photo-rescue/** – fix fading, colour casts, dust and scratches on old photos; optional Gemini restore and colourise.
+- **drawing-life/** – cut out a child's drawing and animate it in a scene; save an 8-second film.
+- **hay-trail/** – clue trail round Hay-on-Wye; photograph each stop for a passport stamp.
+- **home-eyes/** – a spare phone notes where your things are and answers "where's my keys?"; robot-eyes test.
 - **shared/** – the Gemini key, calls and photo helpers used by all of them.
 
 The Gemini key is shared with the other apps on the same phone (Flip Check, Poco a Poco, Style Studio).

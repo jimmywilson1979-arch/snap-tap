@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2a1650">
+<title>Drawing to Life</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&display=swap">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#1d1038;--card:#2a1850;--card2:#36206a;--line:#4b3290;--ink:#fff;--muted:#cbbcf2;--accent:#ffd54f;--accent-ink:#2a1a00;--nav:#140b28}
+body{font-family:Fredoka,system-ui,sans-serif}
+.scene{border-radius:14px;overflow:hidden;margin-top:12px;background:#000}
+.scene canvas{display:block;width:100%}
+.opts{display:flex;flex-wrap:wrap;gap:6px}
+.opts button{border:2px solid var(--line);background:var(--card2);color:var(--ink);border-radius:99px;padding:8px 14px;font:700 15px Fredoka,system-ui;cursor:pointer;min-height:44px}
+.opts button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.chars{display:flex;gap:8px;flex-wrap:wrap}
+.chars .c{width:76px;height:76px;border-radius:12px;background:var(--card2);border:2px solid var(--line);display:flex;align-items:center;justify-content:center;position:relative}
+.chars .c img{max-width:90%;max-height:90%}
+.chars .c button{position:absolute;right:-6px;top:-6px;width:24px;height:24px;border-radius:50%;border:0;background:#ff5a5f;color:#fff;font-weight:800;cursor:pointer}
+</style>
+</head>
+<body class="nonav">
+<header><img src="icon-192.png" alt=""><h1>Drawing to Life</h1><div class="sub">Your drawing, moving!</div></header>
+<main id="main"></main>
+<input type="file" id="inCam" accept="image/*" capture="environment" class="hide">
+<input type="file" id="inGal" accept="image/*" class="hide">
+<script src="../shared/st.js"></script>
+<script src="../shared/cutout.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+const SCENES = { sky: '☁️ Sky', space: '🚀 Space', sea: '🌊 Sea', garden: '🌼 Garden', snow: '❄️ Snowy night' };
+const MOVES = { walk: '🚶 Walk', fly: '🕊️ Fly', jump: '🦘 Jump', dance: '💃 Dance', spin: '🌀 Spin', swim: '🐟 Swim' };
+let CH = [], scene = 'garden', move = 'walk', title = '', raf = 0, t0 = 0, rec = null, busy = '';
+const W = 1280, H = 720;
+const rnd = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(7);
+const stars = Array.from({ length: 120 }, () => [rnd() * W, rnd() * H * .8, rnd() * 2 + .5]);
+const flakes = Array.from({ length: 140 }, () => [rnd() * W, rnd() * H, rnd() * 3 + 1, rnd()]);
+const clouds = Array.from({ length: 6 }, (_, i) => [i * 260 + rnd() * 80, 60 + rnd() * 180, 60 + rnd() * 50]);
+const flowers = Array.from({ length: 24 }, () => [rnd() * W, H * .78 + rnd() * H * .18, ['#ff5c8a', '#ffd54f', '#fff', '#b388ff'][Math.floor(rnd() * 4)]]);
+function bg(g, t) {
+  if (scene === 'space') { g.fillStyle = '#0b0b2b'; g.fillRect(0, 0, W, H); stars.forEach(([x, y, r]) => { g.fillStyle = `rgba(255,255,255,${.5 + .5 * Math.sin(t * 2 + x)})`; g.fillRect(x, y, r, r); });
+    g.fillStyle = '#ff8a65'; g.beginPath(); g.arc(1050, 160, 70, 0, 7); g.fill(); g.strokeStyle = '#ffd54f'; g.lineWidth = 8; g.beginPath(); g.ellipse(1050, 160, 120, 26, -.3, 0, 7); g.stroke(); g.fillStyle = '#6b6b8a'; g.beginPath(); g.ellipse(W / 2, H + 220, W * .8, 330, 0, 0, 7); g.fill(); return; }
+  if (scene === 'snow') { const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#0d1b3d'); gr.addColorStop(1, '#3a4f8a'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#fffbe0'; g.beginPath(); g.arc(1100, 110, 46, 0, 7); g.fill(); g.fillStyle = '#eef4ff'; g.fillRect(0, H * .8, W, H * .2);
+    for (const f of flakes) { const y = (f[1] + t * 40 * f[2]) % H, x = f[0] + Math.sin(t + f[3] * 6) * 12; g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, f[2], 0, 7); g.fill(); } return; }
+  if (scene === 'sea') { const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#7ec8ff'); gr.addColorStop(.45, '#bfe7ff'); gr.addColorStop(.46, '#1e88c7'); gr.addColorStop(1, '#0b4f80'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#fff59d'; g.beginPath(); g.arc(160, 110, 56, 0, 7); g.fill(); g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 5;
+    for (let k = 0; k < 6; k++) { g.beginPath(); for (let x = 0; x <= W; x += 20) g.lineTo(x, H * .5 + k * 55 + Math.sin(x / 60 + t * 2 + k) * 8); g.stroke(); } return; }
+  const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#6fc3ff'); gr.addColorStop(1, '#d4f1ff'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#fff59d'; g.beginPath(); g.arc(1120, 100, 56, 0, 7); g.fill();
+  clouds.forEach(([x, y, r]) => { const cx = (x + t * 30) % (W + 300) - 150; g.fillStyle = 'rgba(255,255,255,.9)'; [[0, 0, 1], [-.8, .2, .7], [.8, .2, .7]].forEach(([dx, dy, k]) => { g.beginPath(); g.arc(cx + dx * r, y + dy * r, r * k, 0, 7); g.fill(); }); });
+  if (scene === 'garden') { g.fillStyle = '#5bb043'; g.fillRect(0, H * .76, W, H * .24); flowers.forEach(([x, y, c]) => { g.fillStyle = '#2e7d32'; g.fillRect(x - 2, y, 4, 22); g.fillStyle = c; for (let k = 0; k < 5; k++) { g.beginPath(); g.arc(x + Math.cos(k * 1.26) * 8, y + Math.sin(k * 1.26) * 8, 6, 0, 7); g.fill(); } g.fillStyle = '#ffeb3b'; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); }); }
+}
+function drawChar(g, c, i, t) {
+  const n = CH.length, h = H * (n > 1 ? .34 : .44), w = c.img.width * h / c.img.height, ground = scene === 'sea' ? H * .62 : H * .86, phase = i * 1.7;
+  let x = W * (i + 1) / (n + 1), y = ground, rot = 0, sx = 1, sy = 1, flip = 1;
+  const span = W + w;
+  if (move === 'walk') { x = ((t * 140 + i * span / n) % span) - w / 2; y = ground - Math.abs(Math.sin(t * 6 + phase)) * 18; rot = Math.sin(t * 6 + phase) * .06; }
+  if (move === 'fly') { x = ((t * 180 + i * span / n) % span) - w / 2; y = H * .45 + Math.sin(t * 2 + phase) * 90 + h / 2; rot = Math.cos(t * 2 + phase) * .15; }
+  if (move === 'jump') { const p = (t * 1.3 + phase / 4) % 1, air = Math.sin(p * Math.PI); y = ground - air * 260; sy = p < .08 || p > .92 ? .82 : 1 + air * .08; sx = 2 - sy; }
+  if (move === 'dance') { rot = Math.sin(t * 5 + phase) * .25; sy = 1 + Math.sin(t * 10 + phase) * .06; sx = 2 - sy; x += Math.sin(t * 2.5 + phase) * 60; if (Math.sin(t * 1.2 + phase) > 0) flip = -1; }
+  if (move === 'spin') { rot = t * 3 + phase; y = ground - h * .1 - Math.abs(Math.sin(t * 3)) * 40; }
+  if (move === 'swim') { x = ((t * 120 + i * span / n) % span) - w / 2; y = H * .75 + Math.sin(t * 3 + phase) * 30; rot = Math.sin(t * 3 + phase + 1) * .2; }
+  g.save(); g.translate(x, y); g.fillStyle = 'rgba(0,0,0,.18)'; if (move !== 'fly' && move !== 'swim') { g.beginPath(); g.ellipse(0, ground - y, w * .35, 12, 0, 0, 7); g.fill(); }
+  if (move === 'spin' || move === 'fly' || move === 'swim') { g.translate(0, -h / 2); g.rotate(rot); g.translate(0, h / 2); } else g.rotate(rot);
+  g.scale(sx * flip, sy); g.drawImage(c.img, -w / 2, -h, w, h); g.restore();
+}
+function frame(now) {
+  const cv = $('#cv'); if (!cv) return; const g = cv.getContext('2d'), t = (now - t0) / 1000;
+  bg(g, t); CH.forEach((c, i) => drawChar(g, c, i, t));
+  if (title) { g.font = '700 64px Fredoka, system-ui'; g.textAlign = 'center'; g.lineWidth = 10; g.strokeStyle = '#2a1650'; g.strokeText(title, W / 2, 86); g.fillStyle = '#fff'; g.fillText(title, W / 2, 86); }
+  raf = requestAnimationFrame(frame);
+}
+function render() {
+  cancelAnimationFrame(raf);
+  let h = '';
+  if (!CH.length) h = `<div class="card"><h2>Bring a drawing to life</h2><p class="muted">Draw a character on white paper – a dragon, a robot, the dog, anything – and take a photo. It's cut out and comes to life: walking through a garden, flying in the sky, swimming in the sea or dancing in the snow. Save it as a little film to send to Nan!</p>
+    <div class="btns"><button class="btn" id="bCam">📷 Snap a drawing</button><button class="btn ghost" id="bGal">🖼️ Gallery</button></div>${busy ? `<div class="row" style="margin-top:10px"><span class="spin"></span>${esc(busy)}</div>` : ''}</div>`;
+  else {
+    h = `<div class="scene"><canvas id="cv" width="${W}" height="${H}"></canvas></div>
+      <div class="card"><div class="opts">${Object.entries(MOVES).map(([k, l]) => `<button data-m="${k}" class="${k === move ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div style="height:10px"></div><div class="opts">${Object.entries(SCENES).map(([k, l]) => `<button data-s="${k}" class="${k === scene ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <label class="f" style="margin-top:12px">Title (optional)<input id="tt" maxlength="28" value="${esc(title)}" placeholder="e.g. Harry's dragon"></label></div>
+      <div class="card"><div class="muted small" style="margin-bottom:8px">In the film (up to 3):</div><div class="chars">${CH.map((c, i) => `<div class="c"><img src="${c.img.toDataURL()}" alt=""><button data-x="${i}">×</button></div>`).join('')}${CH.length < 3 ? `<button class="c" id="bAdd" style="cursor:pointer;color:#fff;font-size:30px">＋</button>` : ''}</div>${busy ? `<div class="row" style="margin-top:10px"><span class="spin"></span>${esc(busy)}</div>` : ''}</div>
+      <button class="btn full" id="bRec" ${rec ? 'disabled' : ''}>${rec ? '🔴 Recording…' : '🎬 Save as a film (8 seconds)'}</button>`;
+  }
+  $('#main').innerHTML = h;
+  const b = id => $(id);
+  if (b('#bCam')) b('#bCam').onclick = () => $('#inCam').click(); if (b('#bGal')) b('#bGal').onclick = () => $('#inGal').click();
+  if (!CH.length) return;
+  t0 = performance.now(); raf = requestAnimationFrame(frame);
+  document.querySelectorAll('[data-m]').forEach(x => x.onclick = () => { move = x.dataset.m; render(); });
+  document.querySelectorAll('[data-s]').forEach(x => x.onclick = () => { scene = x.dataset.s; if (scene === 'sea' && move === 'walk') move = 'swim'; render(); });
+  document.querySelectorAll('[data-x]').forEach(x => x.onclick = () => { CH.splice(+x.dataset.x, 1); render(); });
+  b('#tt').oninput = e => title = e.target.value;
+  if (b('#bAdd')) b('#bAdd').onclick = () => $('#inCam').click();
+  b('#bRec').onclick = record;
+}
+async function record() {
+  const cv = $('#cv'); if (!cv.captureStream || !window.MediaRecorder) { toast("This browser can't save films – try Chrome"); return; }
+  const type = ['video/mp4;codecs=avc1', 'video/webm;codecs=vp9', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
+  const mr = new MediaRecorder(cv.captureStream(30), type ? { mimeType: type, videoBitsPerSecond: 4e6 } : undefined), chunks = [];
+  mr.ondataavailable = e => e.data.size && chunks.push(e.data);
+  mr.onstop = async () => { const blob = new Blob(chunks, { type: mr.mimeType || 'video/webm' }), ext = /mp4/.test(blob.type) ? 'mp4' : 'webm', name = (title || 'my-drawing').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') + '.' + ext;
+    rec = null; render(); const file = new File([blob], name, { type: blob.type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: title || 'My drawing came to life!' }); return; } catch (e) {} }
+    ST.download(URL.createObjectURL(blob), name); };
+  rec = mr; t0 = performance.now(); mr.start(250); const rb = $('#bRec'); rb.disabled = true; rb.textContent = '🔴 Recording…'; setTimeout(() => mr.state !== 'inactive' && mr.stop(), 8000);
+}
+async function addDrawing(file) {
+  let img; try { img = await ST.loadImg(file); } catch (e) { toast(e.message); return; }
+  busy = 'Cutting out the drawing…'; render(); await ST.sleep(30);
+  const cut = window.cutOut(img, 55);
+  if (!cut) toast("Couldn't find the drawing – white paper, bold colours and good light work best");
+  else CH.push({ img: cut });
+  busy = ''; render();
+}
+const onPick = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) addDrawing(f); };
+$('#inCam').onchange = onPick; $('#inGal').onchange = onPick;
+render();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101820">
+<title>Hire Car Guard</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#0e151c;--card:#16212b;--card2:#1f2e3b;--line:#2d4253;--ink:#eef5fa;--muted:#9fb6c8;--accent:#ff5a5f;--accent-ink:#fff;--nav:#0a1016}
+.dmg{display:grid;grid-template-columns:110px 1fr;gap:12px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}
+.dmg:first-child{border-top:0}
+.dmg img{width:110px;height:80px;object-fit:cover;border-radius:8px}
+.new{color:#ff8a8a;font-weight:800}
+.bar{height:10px;border-radius:99px;background:var(--card2);overflow:hidden}.bar i{display:block;height:100%;background:var(--accent);width:0}
+.rent{cursor:pointer}
+#printArea{display:none}
+@media print{body>*:not(#printArea){display:none!important}#printArea{display:block;color:#111;font:11pt system-ui}#printArea .pd{display:grid;grid-template-columns:8cm 1fr;gap:10pt;page-break-inside:avoid;margin:8pt 0}#printArea img{width:8cm}}
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" alt=""><h1>Hire Car Guard</h1><div class="sub">Prove the scratches were already there</div></header>
+<main id="main"></main>
+<nav>
+  <button data-tab="cars" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 13l2-6h14l2 6v5H3z"/><circle cx="7.5" cy="16" r="1.5"/><circle cx="16.5" cy="16" r="1.5"/></svg>Hires</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
+</nav>
+<div id="printArea"></div>
+<input type="file" id="inVid" accept="video/*" capture="environment" class="hide">
+<input type="file" id="inVidG" accept="video/*,image/*" multiple class="hide">
+<script src="../shared/st.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+const idb = (() => { let dbp = null; const db = () => dbp || (dbp = new Promise((ok, bad) => { const r = indexedDB.open('carguard', 1); r.onupgradeneeded = () => r.result.createObjectStore('img'); r.onsuccess = () => ok(r.result); r.onerror = () => bad(r.error); }));
+  const tx = async (mode, fn) => { const d = await db(); return new Promise((ok, bad) => { const t = d.transaction('img', mode), s = t.objectStore('img'), r = fn(s); t.oncomplete = () => ok(r && r.result); t.onerror = () => bad(t.error); }); };
+  return { get: k => tx('readonly', s => s.get(k)), set: (k, v) => tx('readwrite', s => s.put(v, k)), del: k => tx('readwrite', s => s.delete(k)) }; })();
+const KEY = 'carguard_v1';
+let C = []; try { C = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(C)); } catch (e) { toast('Storage full'); } };
+let tab = 'cars', cur = null, stage = null, busy = null, urls = {};
+const url = async k => urls[k] || (urls[k] = URL.createObjectURL(await idb.get(k)));
+const SYS = `You are a meticulous hire-car damage inspector. Look at frames from a walk-around video of a rental car and list EVERY visible defect: scratches, scuffs, dents, chips, cracks, kerbed alloys, missing trim, stains. Be specific about where on the car (e.g. "rear bumper, left corner"). Ignore reflections, dirt and water spots unless clearly damage.`;
+
+/* pull still frames out of a video every ~1.2 s, with the time burned on */
+async function frames(file, every = 1.2, max = 48) {
+  const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.src = URL.createObjectURL(file);
+  await new Promise((ok, bad) => { v.onloadedmetadata = ok; v.onerror = () => bad(new Error("Couldn't open that video")); });
+  const dur = v.duration || 0, step = Math.max(every, dur / max), out = [];
+  for (let t = 0.2; t < dur; t += step) {
+    v.currentTime = t; await new Promise(ok => { v.onseeked = ok; setTimeout(ok, 1500); });
+    const s = Math.min(1, 960 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas'); c.width = v.videoWidth * s; c.height = v.videoHeight * s;
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); out.push({ c, t }); if (busy) { busy.n = Math.round(t / dur * 100); prog(); }
+  }
+  return out;
+}
+async function photos(files) { const out = []; for (const f of files) { const im = await ST.loadImg(f); const s = ST.shrink(im, 960, .85); out.push({ c: s.canvas, t: out.length }); } return out; }
+function stamp(c, label) { const g = c.getContext('2d'), fs = Math.max(14, Math.round(c.height * .035)); g.font = `700 ${fs}px system-ui`; const w = g.measureText(label).width + fs; g.fillStyle = 'rgba(0,0,0,.65)'; g.fillRect(0, c.height - fs * 1.6, w, fs * 1.6); g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(label, fs / 2, c.height - fs * .8); }
+
+function show(t) { tab = t; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => { cur = null; show(b.dataset.tab); });
+function render() { if (tab === 'settings') return renderSettings(); if (busy) return renderBusy(); cur ? renderCar() : renderCars(); }
+function prog() { const b = $('#pb i'), t = $('#pt'); if (b && busy) b.style.width = busy.n + '%'; if (t && busy) t.textContent = busy.what; }
+function renderBusy() { $('#main').innerHTML = `<div class="card"><h2>${esc(busy.title)}</h2><div class="bar" id="pb"><i></i></div><p class="muted small" id="pt"></p><p class="muted small">Keep the original video on your phone too – it's your full evidence.</p></div>`; prog(); }
+function renderCars() {
+  let h = `<div class="card"><h2>New hire</h2><label class="f">Company & car<input id="nc" placeholder="e.g. Cicar – Seat Ibiza"></label><label class="f" style="margin-top:8px">Registration<input id="nr" placeholder="e.g. 1234 ABC"></label>
+    <button class="btn full" style="margin-top:12px" id="bNew">🚗 Start pick-up check</button></div>
+    <div class="card small muted">At pick-up: film a slow walk round the whole car (bumpers, wheels, mirrors, roof, inside, fuel gauge and mileage). Hire Car Guard finds every mark and time-stamps it. At drop-off, film again and it shows anything new.</div>`;
+  h += C.map(c => `<div class="card rent" data-id="${c.id}"><b>${esc(c.name)}</b> <span class="small muted">${esc(c.reg)}</span><div class="small muted">Picked up ${esc(c.pick ? c.pick.when : '–')} · ${c.pick ? c.pick.damage.length + ' marks logged' : 'not checked'}${c.drop ? ` · returned ${esc(c.drop.when)}, ${c.drop.newDamage.length} new` : ''}</div></div>`).join('');
+  $('#main').innerHTML = h;
+  $('#bNew').onclick = () => { cur = { id: 'c' + Date.now().toString(36), name: $('#nc').value.trim() || 'Hire car', reg: $('#nr').value.trim(), pick: null, drop: null }; C.unshift(cur); save(); render(); };
+  document.querySelectorAll('.rent').forEach(e => e.onclick = () => { cur = C.find(c => c.id === e.dataset.id); render(); });
+}
+async function renderCar() {
+  const c = cur, ph = c.pick ? 'drop' : 'pick';
+  let h = `<button class="btn ghost sm" id="back" style="margin-top:8px">◀ All hires</button><div class="card"><h2>${esc(c.name)}</h2><div class="muted small">${esc(c.reg)}</div>
+    ${!c.drop ? `<p style="margin:10px 0 8px"><b>${ph === 'pick' ? 'Step 1 – at pick-up' : 'Step 2 – at drop-off'}</b>: film a slow walk round the car (or pick photos).</p>
+      <div class="btns"><button class="btn" id="bRec">🎥 Film it</button><button class="btn ghost" id="bGal">🖼️ Video / photos</button></div>` : ''}</div>`;
+  if (c.drop) h += `<div class="card" style="border-color:${c.drop.newDamage.length ? 'var(--accent)' : '#2fd27a'}"><h2>${c.drop.newDamage.length ? `⚠️ ${c.drop.newDamage.length} possible new mark${c.drop.newDamage.length > 1 ? 's' : ''}` : '✅ No new damage found'}</h2>
+    ${c.drop.newDamage.map(d => `<div class="dmg"><img data-img="${d.img}" alt=""><div><b class="new">${esc(d.where)}</b><div>${esc(d.what)}</div><div class="small muted">${esc(d.stamp)}</div></div></div>`).join('')}<p class="small muted" style="margin:8px 0 0">${esc(c.drop.summary || '')}</p></div>`;
+  if (c.pick) h += `<div class="card"><h2>Marks at pick-up (${c.pick.damage.length})</h2><div class="small muted" style="margin-bottom:6px">${esc(c.pick.when)}${c.pick.where ? ' · ' + esc(c.pick.where) : ''}${c.pick.fuel ? ' · fuel ' + esc(c.pick.fuel) : ''}${c.pick.miles ? ' · ' + esc(c.pick.miles) : ''}</div>
+    ${c.pick.damage.map(d => `<div class="dmg"><img data-img="${d.img}" alt=""><div><b>${esc(d.where)}</b><div>${esc(d.what)}</div><div class="small muted">${esc(d.stamp)}</div></div></div>`).join('') || '<p class="muted">None found.</p>'}
+    <button class="btn ghost full" style="margin-top:10px" id="bPrint">🖨️ Print / save the report</button></div>`;
+  h += `<button class="btn ghost full" id="bDel" style="color:#ff9a8f">Delete this hire</button>`;
+  $('#main').innerHTML = h;
+  document.querySelectorAll('img[data-img]').forEach(async i => { try { i.src = await url(i.dataset.img); } catch (e) {} });
+  $('#back').onclick = () => { cur = null; render(); };
+  if ($('#bRec')) { $('#bRec').onclick = () => { stage = ph; $('#inVid').click(); }; $('#bGal').onclick = () => { stage = ph; $('#inVidG').click(); }; }
+  if ($('#bPrint')) $('#bPrint').onclick = printReport;
+  $('#bDel').onclick = e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Tap again to delete'; return; } C = C.filter(x => x !== c); cur = null; save(); render(); };
+}
+async function inspect(files) {
+  const c = cur, ph = cur.pick ? 'drop' : 'pick', when = new Date();
+  busy = { title: ph === 'pick' ? 'Checking the car over' : 'Checking for new damage', what: 'Pulling frames from the video…', n: 0 }; render();
+  let where = ''; try { const p = await new Promise((ok, bad) => navigator.geolocation ? navigator.geolocation.getCurrentPosition(ok, bad, { timeout: 4000 }) : bad()); where = p.coords.latitude.toFixed(5) + ', ' + p.coords.longitude.toFixed(5); } catch (e) {}
+  try {
+    const fr = files[0].type.startsWith('video') ? await frames(files[0]) : await photos(files);
+    if (!fr.length) throw new Error('No frames found');
+    const ts = f => when.toLocaleString('en-GB') + (files[0].type.startsWith('video') ? ` · ${f.t.toFixed(1)}s into video` : ` · photo ${f.t + 1}`);
+    const found = []; let extras = {};
+    for (let i = 0; i < fr.length; i += 6) {
+      busy.what = `Looking for marks… ${Math.min(fr.length, i + 6)} of ${fr.length} frames`; busy.n = Math.round(i / fr.length * 100); prog();
+      const batch = fr.slice(i, i + 6), parts = []; batch.forEach((f, k) => { parts.push({ text: 'Frame ' + (k + 1) + ':' }); parts.push(ST.imgPart(f.c.toDataURL('image/jpeg', .82).split(',')[1])); });
+      const known = (ph === 'drop' ? c.pick.damage : found).map(d => d.where + ': ' + d.what);
+      parts.push({ text: `${ph === 'drop' ? `These frames are from the RETURN of the car. Damage already logged at pick-up: ${JSON.stringify(known)}. Only report damage that is NOT in that list (new damage).` : `Already listed from earlier frames (don't repeat): ${JSON.stringify(known)}.`}
+For each defect: "frame" (number), "where" (part of the car), "what" (short description), "box_2d" [ymin,xmin,ymax,xmax] 0–1000. Also "fuel" and "miles" if a dashboard is visible (else "").
+JSON: {"damage":[...],"fuel":"","miles":""}` });
+      const r = await ST.gemini(SYS, parts, { temp: 0 });
+      if (r.fuel) extras.fuel = r.fuel; if (r.miles) extras.miles = r.miles;
+      for (const d of r.damage || []) { const f = batch[(+d.frame || 1) - 1]; if (!f) continue; const cc = document.createElement('canvas'); cc.width = f.c.width; cc.height = f.c.height; const g = cc.getContext('2d'); g.drawImage(f.c, 0, 0);
+        if (Array.isArray(d.box_2d)) { const b = d.box_2d; g.strokeStyle = '#ff3b3b'; g.lineWidth = Math.max(3, cc.width / 200); g.strokeRect(b[1] / 1000 * cc.width, b[0] / 1000 * cc.height, (b[3] - b[1]) / 1000 * cc.width, (b[2] - b[0]) / 1000 * cc.height); }
+        const st = ts(f); stamp(cc, st); const key = 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); await idb.set(key, await new Promise(ok => cc.toBlob(ok, 'image/jpeg', .85)));
+        found.push({ where: d.where || '?', what: d.what || '', img: key, stamp: st }); }
+    }
+    if (ph === 'pick') c.pick = { when: when.toLocaleString('en-GB'), where, damage: found, ...extras };
+    else c.drop = { when: when.toLocaleString('en-GB'), where, newDamage: found, summary: found.length ? 'Check these against the pick-up photos before you hand the keys back.' : 'Nothing new spotted in the return video.', ...extras };
+    save();
+  } catch (e) { toast(ST.errMsg(e)); }
+  busy = null; render();
+}
+async function printReport() {
+  const c = cur; let h = `<h1>Hire car condition report</h1><p><b>${esc(c.name)}</b> ${esc(c.reg)}</p><p>Pick-up: ${esc(c.pick.when)}${c.pick.where ? ' at ' + esc(c.pick.where) : ''}${c.pick.fuel ? ' · fuel ' + esc(c.pick.fuel) : ''}${c.pick.miles ? ' · ' + esc(c.pick.miles) : ''}</p><h2>Existing damage at pick-up</h2>`;
+  for (const d of c.pick.damage) h += `<div class="pd"><img src="${await url(d.img)}" alt=""><div><b>${esc(d.where)}</b><br>${esc(d.what)}<br><small>${esc(d.stamp)}</small></div></div>`;
+  if (c.drop) { h += `<h2>Return: ${esc(c.drop.when)}</h2>`; for (const d of c.drop.newDamage) h += `<div class="pd"><img src="${await url(d.img)}" alt=""><div><b>${esc(d.where)}</b><br>${esc(d.what)}<br><small>${esc(d.stamp)}</small></div></div>`; if (!c.drop.newDamage.length) h += '<p>No new damage found.</p>'; }
+  $('#printArea').innerHTML = h; setTimeout(() => window.print(), 400);
+}
+function renderSettings() { $('#main').innerHTML = ST.keyCard() + `<div class="card small muted">Frames are checked by Gemini; the marked-up photos are kept on this phone. Keep your original videos too.</div>`; ST.bindKeyCard(renderSettings); }
+const onPick = e => { const f = [...(e.target.files || [])]; e.target.value = ''; if (f.length && cur) inspect(f); };
+$('#inVid').onchange = onPick; $('#inVidG').onchange = onPick;
+show('cars');
+}
+</script>
+</body>
+</html>

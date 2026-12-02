@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0c1a1c">
+<title>Home Eyes</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#0b1719;--card:#122427;--card2:#1a3236;--line:#28484d;--ink:#eafcfd;--muted:#9cc7cb;--accent:#4fe3d1;--accent-ink:#002b26;--nav:#081113}
+.cam{position:relative;border-radius:14px;overflow:hidden;background:#000;margin-top:10px}
+.cam video{display:block;width:100%}
+.live{position:absolute;left:10px;top:10px;background:#e53935;color:#fff;font:700 12px system-ui;border-radius:99px;padding:4px 10px}
+.log{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:14px}
+.log b{white-space:nowrap}
+.answer{font-size:20px;font-weight:700;line-height:1.3}
+.opts{display:flex;flex-wrap:wrap;gap:6px}
+.opts button{border:1px solid var(--line);background:var(--card2);color:var(--ink);border-radius:99px;padding:8px 14px;font:600 14px system-ui;cursor:pointer;min-height:40px}
+.opts button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" alt=""><h1>Home Eyes</h1><div class="sub">Where's my stuff? · Robot eyes</div></header>
+<main id="main"></main>
+<nav>
+  <button data-tab="stuff" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l2 2M15 8l2 2"/></svg>My stuff</button>
+  <button data-tab="robot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="7" width="16" height="12" rx="3"/><circle cx="9" cy="13" r="1.5"/><circle cx="15" cy="13" r="1.5"/><path d="M12 7V4"/></svg>Robot eyes</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
+</nav>
+<script src="../shared/st.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+const KEY = 'homeeyes_v1';
+let D = { room: 'Kitchen', every: 10, watch: 'keys, wallet, purse, glasses, phone, TV remote, car keys, headphones, handbag, shoes', log: [] }; try { D = Object.assign(D, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(Object.assign({}, D, { log: D.log.slice(-400) }))); } catch (e) {} };
+let tab = 'stuff', stream = null, timer = null, answer = '', busy = '', hunt = null, lastSaw = '';
+const vid = () => $('#v');
+async function startCam() { if (stream) return true; try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false }); return true; } catch (e) { toast('Camera blocked – allow it in the browser'); return false; } }
+function stopCam() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; clearInterval(timer); timer = null; clearInterval(hunt && hunt.iv); hunt = null; }
+function grab() { const v = vid(); if (!v || !v.videoWidth) return null; const s = Math.min(1, 1024 / v.videoWidth), c = document.createElement('canvas'); c.width = v.videoWidth * s; c.height = v.videoHeight * s; c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', .8).split(',')[1]; }
+const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago'; };
+const when = t => new Date(t).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+
+function show(t) { tab = t; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => { if (b.dataset.tab !== tab) { stopCam(); } show(b.dataset.tab); });
+function render() { ({ stuff: renderStuff, robot: renderRobot, settings: renderSettings })[tab](); if (stream && vid()) { vid().srcObject = stream; vid().play().catch(() => {}); } }
+
+/* ---------- where's my stuff ---------- */
+async function look() {
+  const b64 = grab(); if (!b64) return;
+  try { const r = await ST.gemini(`You help someone find everyday things around their home. Look at the camera picture and note where any of these are: ${D.watch}. Describe places in plain words a person would use ("on the worktop by the kettle", "on the sofa arm"). Only report things you can actually see.`,
+      [ST.imgPart(b64), { text: `Room: ${D.room}. JSON: {"seen":[{"thing":"","where":""}]}` }], { temp: 0 });
+    const t = Date.now(); (r.seen || []).forEach(s => D.log.push({ t, room: D.room, thing: s.thing, where: s.where })); save();
+    lastSaw = (r.seen || []).length ? (r.seen || []).map(s => s.thing).join(', ') : 'nothing on the list'; if (tab === 'stuff') renderStuff(); }
+  catch (e) { lastSaw = ST.errMsg(e); }
+}
+function ask(q) {
+  q = q.toLowerCase().replace(/where('s| is| are)?|my|the|did i (put|leave)|\?/g, ' ').trim(); if (!q) return;
+  const words = q.split(/\s+/).filter(w => w.length > 2).map(w => w.replace(/s$/, ''));
+  const hit = D.log.slice().reverse().find(l => words.some(w => l.thing.toLowerCase().includes(w)));
+  answer = hit ? `Your ${hit.thing} – ${hit.where} (${hit.room}), ${ago(hit.t)}.` : `I haven't seen ${q} yet. I'll keep looking!`;
+  ST.speak(answer); renderStuff();
+}
+function renderStuff() {
+  const on = !!timer, things = {}; D.log.forEach(l => things[l.thing.toLowerCase()] = l);
+  $('#main').innerHTML = `<div class="card"><p class="muted" style="margin-top:0">Stand an old phone or tablet where it can see the room (on charge). Every ${D.every} minutes it notes where your keys, wallet, glasses and the remote are. Then just ask.</p>
+    ${on ? `<div class="cam"><video id="v" playsinline muted></video><span class="live">● Watching the ${esc(D.room.toLowerCase())}</span></div><p class="small muted">${lastSaw ? 'Last look: ' + esc(lastSaw) : 'First look in a few seconds…'}</p><button class="btn ghost full" id="stop">⏹ Stop watching</button>`
+      : `<label class="f">This camera is in the…<input id="room" value="${esc(D.room)}"></label><button class="btn full" style="margin-top:10px" id="go">👀 Start watching</button>`}</div>
+    <div class="card"><h2>Where's my…?</h2><div class="row"><input id="q" placeholder="e.g. keys"><button class="btn" id="ask" style="min-width:64px">Ask</button>${'webkitSpeechRecognition' in window || 'SpeechRecognition' in window ? '<button class="btn ghost" id="mic" style="min-width:52px">🎤</button>' : ''}</div>
+      ${answer ? `<p class="answer">${esc(answer)}</p>` : ''}</div>
+    ${Object.keys(things).length ? `<div class="card"><h2>Last seen</h2><div class="log">${Object.values(things).sort((a, b) => b.t - a.t).map(l => `<b>${esc(l.thing)}</b><span>${esc(l.where)} · ${esc(l.room)} · ${esc(when(l.t))}</span>`).join('')}</div></div>` : ''}`;
+  if ($('#go')) $('#go').onclick = async () => { if (!ST.keyInfo().key) { toast('Add your Gemini key in Settings'); return; } D.room = $('#room').value.trim() || 'Room'; save(); if (!(await startCam())) return; try { await navigator.wakeLock?.request('screen'); } catch (e) {} timer = setInterval(look, D.every * 60000); renderStuff(); setTimeout(look, 4000); };
+  if ($('#stop')) $('#stop').onclick = () => { stopCam(); renderStuff(); };
+  const go = () => ask($('#q').value); $('#ask').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); };
+  if ($('#mic')) $('#mic').onclick = () => { const R = window.SpeechRecognition || window.webkitSpeechRecognition, r = new R(); r.lang = 'en-GB'; r.onresult = e => ask(e.results[0][0].transcript); r.start(); toast('Listening…'); };
+  if (stream && vid()) { vid().srcObject = stream; vid().play().catch(() => {}); }
+}
+/* ---------- robot eyes ---------- */
+function renderRobot() {
+  $('#main').innerHTML = `<div class="card"><p class="muted" style="margin-top:0">A test of the robot's eyes: point the camera and ask what it sees, or play “find it” – say a thing and it tells you when you've shown it.</p>
+    ${stream ? `<div class="cam"><video id="v" playsinline muted></video></div>` : `<button class="btn full" id="cam">📷 Open the eyes</button>`}</div>
+    ${stream ? `<div class="card"><button class="btn full" id="what">👀 What can you see?</button>
+      <div class="row" style="margin-top:12px"><input id="find" placeholder="Find… e.g. something red, a teddy"><button class="btn ghost" id="hunt" style="min-width:80px">${hunt ? 'Stop' : 'Find it'}</button></div>
+      ${busy ? `<div class="row" style="margin-top:10px"><span class="spin"></span>${esc(busy)}</div>` : ''}${answer ? `<p class="answer">${esc(answer)}</p>` : ''}</div>` : ''}`;
+  if ($('#cam')) $('#cam').onclick = async () => { if (await startCam()) render(); };
+  if (!stream) return;
+  $('#what').onclick = async () => { const b64 = grab(); if (!b64) return; busy = 'Looking…'; renderRobot();
+    try { const r = await ST.gemini(`You are the eyes of a friendly home robot. Describe what you see in 2 short, cheerful sentences for a child. Don't identify people by name.`, [ST.imgPart(b64), { text: 'What can you see? JSON: {"say":""}' }], { temp: .7 }); answer = r.say || ''; ST.speak(answer); } catch (e) { answer = ST.errMsg(e); }
+    busy = ''; renderRobot(); };
+  $('#hunt').onclick = () => { if (hunt) { clearInterval(hunt.iv); hunt = null; busy = ''; return renderRobot(); }
+    const want = $('#find').value.trim(); if (!want) { toast('Type what to find'); return; }
+    ST.speak(`Okay! Show me ${want}!`); busy = `Looking for ${want}…`; let checking = false;
+    hunt = { want, iv: setInterval(async () => { if (checking) return; checking = true; const b64 = grab();
+      try { const r = await ST.gemini(`You are a home robot playing "find it" with a child.`, [ST.imgPart(b64), { text: `Is there ${want} clearly in view? JSON: {"found":true/false,"say":"short cheer if found"}` }], { temp: .5 });
+        if (r.found) { clearInterval(hunt.iv); hunt = null; busy = ''; answer = r.say || `You found ${want}!`; ST.speak(answer); try { navigator.vibrate && navigator.vibrate([100, 60, 100]); } catch (e) {} renderRobot(); } } catch (e) {}
+      checking = false; }, 3500) };
+    renderRobot(); };
+  vid().srcObject = stream; vid().play().catch(() => {});
+}
+function renderSettings() {
+  $('#main').innerHTML = ST.keyCard() + `<div class="card"><h2>Watching</h2><label class="f">Look every (minutes)<input id="ev" inputmode="numeric" value="${D.every}"></label>
+    <label class="f" style="margin-top:8px">Things to look out for<input id="wt" value="${esc(D.watch)}"></label>
+    <p class="muted small">Each look sends one camera picture to Google Gemini; only the words (what and where) are kept, on this phone. Turn it off whenever you like.</p>
+    <button class="btn ghost full" id="clr">Forget everything it's seen</button></div>`;
+  ST.bindKeyCard(renderSettings);
+  $('#ev').onchange = e => { D.every = Math.max(2, +e.target.value || 10); save(); }; $('#wt').onchange = e => { D.watch = e.target.value; save(); };
+  $('#clr').onclick = () => { D.log = []; save(); toast('Cleared'); };
+}
+show('stuff');
+}
+</script>
+</body>
+</html>

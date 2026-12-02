@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2b3a2a">
+<title>Hay Book Trail</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@400;700&display=swap">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#f4ecdc;--card:#fffaf0;--card2:#efe3c8;--line:#d8c7a2;--ink:#2a2116;--muted:#6f5d43;--accent:#7a2e2e;--accent-ink:#fff;--nav:#2a2116}
+body{font-family:"Libre Baskerville",Georgia,serif}
+h1,h2{font-family:"Libre Baskerville",Georgia,serif}
+header h1{color:var(--accent)}
+nav button{color:#cdbb98}nav button.on{color:#f3c98b}
+.stop{display:grid;grid-template-columns:54px 1fr;gap:12px;align-items:center;cursor:pointer}
+.stamp{width:54px;height:54px;border-radius:50%;border:3px dashed var(--line);display:flex;align-items:center;justify-content:center;font:700 20px Georgia;color:var(--muted)}
+.stamp.got{border:3px solid var(--accent);background:var(--accent);color:#fff;transform:rotate(-8deg)}
+.clue{background:var(--card2);border-radius:12px;padding:12px;font-style:italic}
+.passport{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.passport .stamp{width:100%;height:auto;aspect-ratio:1;font-size:12px;text-align:center;padding:4px}
+.btn.ghost{color:var(--ink)}
+input{background:#fff;color:var(--ink)}
+.cy{color:var(--accent);font-weight:700}
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" alt=""><h1>Hay Book Trail</h1><div class="sub" id="hdr" style="color:var(--muted)"></div></header>
+<main id="main"></main>
+<nav>
+  <button data-tab="trail" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-6-7-11a7 7 0 0114 0c0 5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>Trail</button>
+  <button data-tab="passport"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="12" cy="10" r="3"/><path d="M9 16h6"/></svg>Passport</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
+</nav>
+<input type="file" id="inCam" accept="image/*" capture="environment" class="hide">
+<input type="file" id="inGal" accept="image/*" class="hide">
+<script src="../shared/st.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+/* Stops and facts – checked against public sources (Wikipedia, Cadw listings, local history pages), Dec 2026 */
+const STOPS = [
+  { id: 'clock', name: 'The Clock Tower', clue: 'I stand where the streets split, I chime every quarter of an hour, day and night. Find me at the top of the town.', look: 'a tall Victorian stone clock tower with a clock face, at a road junction', fact: 'Built in 1884 by J. C. Haddon of Hereford, paid for with money left in a will for a town clock. It chimes on the hour and every quarter hour.', cy: ['cloc', 'clock'] },
+  { id: 'butter', name: 'The Butter Market', clue: 'I look like a little Greek temple, with columns all round. On Thursdays, stalls fill me up.', look: 'a small open-sided market building with classical stone columns (Doric), like a temple', fact: 'Built in 1833 for William Enoch, a local grocer, in the style of a Doric temple, so farmers could sell butter under cover. Thursday is still market day.', cy: ['menyn', 'butter'] },
+  { id: 'cheese', name: 'The Cheese Market', clue: 'A Tudor king keeps watch from my side. Upstairs was a court, downstairs was cheese!', look: 'a Georgian stone building with arches on the ground floor and a statue of King Henry VII on its side', fact: 'Built in 1835 for Sir Joseph Bailey as a court room above a market hall. A statue of Henry VII – the Welsh-born king – looks down on Castle Street.', cy: ['caws', 'cheese'] },
+  { id: 'castle', name: 'Hay Castle', clue: 'I was built of wood, then stone, burnt and rebuilt. A king of books once lived inside me.', look: 'a medieval stone castle keep and a Jacobean mansion on a hill above the town', fact: 'The de Braose family rebuilt the castle in stone around 1200. Richard Booth, the "King of Hay", lived here, and after a big restoration it opened to the public for the first time ever in May 2022.', cy: ['castell', 'castle'] },
+  { id: 'honesty', name: 'The Honesty Bookshop', clue: 'No one serves you here. The shelves are outdoors against the castle wall – just pop your money in the box.', look: 'outdoor bookshelves with roofs against an old stone wall, with an honesty payment box', fact: 'Outdoor shelves against the castle walls where you choose a book and pay into an honesty box – an idea that started with Richard Booth.', cy: ['gonest', 'honest'] },
+  { id: 'booth', name: "Richard Booth's Bookshop", clue: 'Look for golden lions and grand pillars – three floors of books named after the man who made Hay the Town of Books.', look: 'a bookshop front with ornate tiles, pillars and a decorative facade', fact: 'Richard Booth opened Hay\'s first second-hand bookshop in 1962. On 1 April 1977 he declared Hay an "independent kingdom" with himself as King – and his horse as Prime Minister!', cy: ['llyfr', 'book'] },
+  { id: 'church', name: "St Mary's Church & the old motte", clue: 'Before the big castle, there was a little one on a mound near me, on the western edge of town.', look: 'a stone parish church with a tower, or a grassy castle mound (motte) nearby', fact: 'Near St Mary\'s Church is a small, well-preserved motte – the mound of Hay\'s first castle, older than the one in the town centre.', cy: ['eglwys', 'church'] },
+];
+const KEY = 'haytrail_v1';
+let S = { got: {}, name: '' }; try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+let tab = 'trail', cur = null, busy = '';
+
+function show(t) { tab = t; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => { cur = null; show(b.dataset.tab); });
+function render() { const n = Object.keys(S.got).length; $('#hdr').textContent = `${n} of ${STOPS.length} stamps`; if (tab === 'settings') return renderSettings(); if (tab === 'passport') return renderPassport(); cur ? renderStop() : renderTrail(); }
+function renderTrail() {
+  let h = `<div class="card"><h2>Welcome to the Town of Books</h2><p style="margin:0">Hay-on-Wye – <span class="cy">Y Gelli Gandryll</span> in Welsh. Follow the clues, find each place, and photograph it to collect a stamp in your passport. Collect them all!</p></div>`;
+  h += STOPS.map((s, i) => `<div class="card stop" data-id="${s.id}"><div class="stamp ${S.got[s.id] ? 'got' : ''}">${S.got[s.id] ? '✓' : i + 1}</div><div><b>${S.got[s.id] ? esc(s.name) : 'Stop ' + (i + 1)}</b><div class="small muted">${S.got[s.id] ? 'Stamped ' + esc(S.got[s.id]) : 'Tap for your clue'}</div></div></div>`).join('');
+  h += `<div class="card small muted">🎁 Coming soon: offers from Hay shops when you collect stamps. Shop owners – ask in town about joining the trail.</div>`;
+  $('#main').innerHTML = h;
+  document.querySelectorAll('.stop').forEach(c => c.onclick = () => { cur = STOPS.find(s => s.id === c.dataset.id); render(); });
+}
+function renderStop() {
+  const s = cur, got = S.got[s.id];
+  $('#main').innerHTML = `<button class="btn ghost sm" id="back" style="margin-top:8px">◀ The trail</button>
+    <div class="card"><h2>${got ? esc(s.name) : 'Your clue'}</h2><div class="clue">${esc(s.clue)}</div>
+    ${got ? `<p>${esc(s.fact)}</p><p class="small">Welsh word: <span class="cy">${esc(s.cy[0])}</span> = ${esc(s.cy[1])}</p>` : `<p class="small muted">Found it? Take a photo to get your stamp.</p>`}
+    ${busy ? `<div class="row"><span class="spin"></span>${esc(busy)}</div>` : `<div class="btns"><button class="btn" id="bCam">📷 ${got ? 'Photo again' : "I've found it!"}</button><button class="btn ghost" id="bHint">💡 Hint</button></div>`}</div>`;
+  $('#back').onclick = () => { cur = null; render(); };
+  if ($('#bCam')) { $('#bCam').onclick = () => $('#inCam').click(); $('#bHint').onclick = () => toast('Look for: ' + s.look); }
+}
+async function check(file) {
+  let img; try { img = await ST.loadImg(file); } catch (e) { toast(e.message); return; }
+  const s = cur, sh = ST.shrink(img, 1024, .82); busy = 'Checking your photo…'; render();
+  let ok = true;
+  try { const r = await ST.gemini(`You check photos for a fun town treasure trail in Hay-on-Wye, Wales. Be generous – if the photo plausibly shows the place, say yes.`, [ST.imgPart(sh.b64), { text: `The player should be at: ${s.name} – ${s.look}. Does this photo plausibly show it? JSON: {"match":true/false,"comment":"one short friendly line"}` }]);
+    ok = r.match !== false; toast(r.comment || (ok ? 'Found it!' : 'Hmm, not quite – read the clue again')); }
+  catch (e) { /* no key or no signal: trust the explorer */ ok = true; }
+  if (ok) { S.got[s.id] = new Date().toLocaleDateString('en-GB'); save(); try { navigator.vibrate && navigator.vibrate(120); } catch (e) {} }
+  busy = ''; render();
+}
+function renderPassport() {
+  const n = Object.keys(S.got).length, all = n === STOPS.length;
+  $('#main').innerHTML = `<div class="card" style="text-align:center"><div class="small muted">Kingdom of Books</div><h2 style="margin:4px 0">Book Trail Passport</h2>
+    <label class="f" style="text-align:left">Explorer's name<input id="nm" value="${esc(S.name)}" placeholder="e.g. Harry"></label></div>
+    <div class="card"><div class="passport">${STOPS.map(s => `<div class="stamp ${S.got[s.id] ? 'got' : ''}">${S.got[s.id] ? esc(s.name.replace(/^The /, '')) : '?'}</div>`).join('')}</div></div>
+    ${all ? `<div class="card" style="text-align:center;border-color:var(--accent)"><h2>👑 Trail complete!</h2><p>${esc(S.name || 'Explorer')} has found every stop on the Hay Book Trail – a true subject of the Kingdom of Books.</p></div>` : `<p class="muted" style="text-align:center">${STOPS.length - n} to go!</p>`}`;
+  $('#nm').onchange = e => { S.name = e.target.value.trim(); save(); };
+}
+function renderSettings() { $('#main').innerHTML = ST.keyCard() + `<div class="card"><button class="btn ghost full" id="rs">Start the trail again</button></div>`; ST.bindKeyCard(renderSettings);
+  $('#rs').onclick = e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Tap again to clear your stamps'; return; } S.got = {}; save(); render(); }; }
+const onPick = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f && cur) check(f); };
+$('#inCam').onchange = onPick; $('#inGal').onchange = onPick;
+show('trail');
+}
+</script>
+</body>
+</html>
