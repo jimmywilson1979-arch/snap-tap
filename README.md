@@ -15,6 +15,11 @@ Photo apps that share one engine: take a photo, Gemini finds and labels the thin
 - **packing/** – trip packing lists; snap the bed to tick off what's there.
 - **price-ghost/** – identify a product from a photo, compare UK prices online, keep a watch list with price history.
 - **cupboard/** – snap the fridge or cupboard, tap what's low, share items to Shop Nudge.
+- **shot-helper/** – snap the scene, get Nikon settings with the real button names, plus framing tips.
+- **venue-scout/** – venues with spots, pinned notes, AI shot ideas, golden hour and sunset times, printable shot plan.
+- **photo-book/** – sort event photos into chapters in the order of the day; zip of numbered folders.
+- **recipe-book/** – transcribe handwritten recipe cards; print a family cookbook with the original cards.
+- **then-now/** – line up an old and new photo, slide between them, save the comparison.
 - **shared/** – the Gemini key, calls and photo helpers used by all of them.
 
 The Gemini key is shared with the other apps on the same phone (Flip Check, Poco a Poco, Style Studio).

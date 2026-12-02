@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#121212">
+<title>Shot Helper</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#0f0f10;--card:#1a1a1c;--card2:#242427;--line:#333338;--ink:#f3f3f3;--muted:#a7a7ad;--accent:#ffcc00;--accent-ink:#2b2200;--nav:#0a0a0b}
+.dial{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.dial div{background:var(--card2);border-radius:12px;padding:10px;text-align:center}
+.dial b{display:block;font:800 22px ui-monospace,Menlo,monospace;color:var(--accent)}
+.dial span{font-size:12px;color:var(--muted)}
+.kv dt{white-space:nowrap}
+.opts{display:flex;flex-wrap:wrap;gap:6px}
+.opts button{border:1px solid var(--line);background:var(--card2);color:var(--ink);border-radius:99px;padding:8px 14px;font:600 14px system-ui;cursor:pointer;min-height:40px}
+.opts button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+ol{padding-left:20px;margin:6px 0}li{margin:5px 0}
+</style>
+</head>
+<body class="nonav">
+<header><img src="icon-192.png" alt=""><h1>Shot Helper</h1><div class="sub">Snap the scene → camera settings</div></header>
+<main id="main"></main>
+<input type="file" id="inCam" accept="image/*" capture="environment" class="hide">
+<input type="file" id="inGal" accept="image/*" class="hide">
+<script src="../shared/st.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+let C = Object.assign({ cam: 'D5300', lens: '18-55mm kit lens', goal: 'portrait' }, ST.set.shot || {});
+const saveC = () => { ST.set.shot = C; ST.saveSet(); };
+let P = null;
+const SYS = `You are an experienced UK wedding and event photographer teaching a beginner to use a Nikon DSLR. Look at the scene in the photo (the light, the subject, the background) and give practical, specific camera settings for the shot they want, using the real button and menu names on their camera. Explain simply. Prefer settings a beginner can manage (Aperture priority with Auto ISO is fine), but give exact numbers.`;
+const LABELS = { mode: 'Mode', aperture: 'Aperture', shutter: 'Shutter', iso: 'ISO', wb: 'White balance', focus: 'Focus', area: 'AF area', metering: 'Metering', drive: 'Release', exp_comp: 'Exp. comp', flash: 'Flash' };
+function home() {
+  const o = (k, list) => `<div class="opts">${list.map(v => `<button data-k="${k}" data-v="${esc(v[0])}" class="${C[k] === v[0] ? 'on' : ''}">${v[1]}</button>`).join('')}</div>`;
+  $('#main').innerHTML = `<div class="card"><h2>What are you shooting?</h2>${o('goal', [['portrait', '🧍 Portrait / couple'], ['group', '👨‍👩‍👧 Group'], ['action', '💃 Moving / dancing'], ['details', '💍 Details / rings'], ['landscape', '🏞️ Venue / landscape'], ['night', '🌙 Low light / night']])}
+    <div style="height:10px"></div>${o('cam', [['D5300', 'D5300'], ['D7200', 'D7200'], ['D7500', 'D7500']])}
+    <label class="f" style="margin-top:10px">Lens<input id="lens" value="${esc(C.lens)}"></label></div>
+    <div class="card"><p class="muted" style="margin-top:0">Take a quick phone photo of the scene from where you'll shoot – with the subject in place if you can.</p>
+    <div class="btns"><button class="btn" id="bCam">📷 Snap the scene</button><button class="btn ghost" id="bGal">🖼️ Gallery</button></div></div>
+    <a class="btn ghost full" href="https://claude.ai/artifact/51V1NNhBXgoMSHa1PdhdY4" target="_blank" rel="noopener">📘 Open the D5300 button guide</a>` + (ST.keyInfo().key ? '' : ST.keyCard());
+  ST.bindKeyCard(home);
+  document.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { C[b.dataset.k] = b.dataset.v; saveC(); home(); });
+  $('#lens').onchange = e => { C.lens = e.target.value; saveC(); };
+  $('#bCam').onclick = () => $('#inCam').click(); $('#bGal').onclick = () => $('#inGal').click();
+}
+function result() {
+  let h = ST.photoHTML(P.url, P.feats, P.sel, { busy: P.busy, pt: P.pt });
+  const r = P.r;
+  if (r && !P.busy) {
+    if (P.sel >= 0 && P.feats[P.sel]) h += `<div class="card" style="border-color:var(--accent)"><b>${esc(P.feats[P.sel].label)}</b><div>${esc(P.feats[P.sel].note)}</div></div>`;
+    else h += `<p class="muted small" style="margin:8px 2px">Tap the sky, the subject or the background for tips on each, or tap anywhere to ask.</p>`;
+    const s = r.settings || {};
+    h += `<div class="card"><div class="small muted">${esc(r.light || '')}</div><h2 style="margin-top:4px">${esc(r.summary || '')}</h2>
+      <div class="dial"><div><b>${esc(s.aperture || '–')}</b><span>Aperture</span></div><div><b>${esc(s.shutter || '–')}</b><span>Shutter</span></div><div><b>${esc(s.iso || '–')}</b><span>ISO</span></div></div>
+      <dl class="kv" style="margin-top:12px">${Object.entries(LABELS).filter(([k]) => s[k] && !['aperture', 'shutter', 'iso'].includes(k)).map(([k, l]) => `<dt>${l}</dt><dd>${esc(s[k])}</dd>`).join('')}</dl></div>`;
+    if ((r.how || []).length) h += `<div class="card"><h2>Setting it on the ${esc(C.cam)}</h2><ol>${r.how.map(x => `<li>${esc(x)}</li>`).join('')}</ol></div>`;
+    if ((r.composition || []).length) h += `<div class="card"><h2>Framing</h2><ul style="margin:0;padding-left:20px">${r.composition.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
+    if (r.watch) h += `<div class="card"><b>⚠️ Watch out:</b> ${esc(r.watch)}</div>`;
+  }
+  h += `<div class="btns" style="margin-top:12px"><button class="btn ghost" id="bNew">📷 New scene</button><button class="btn ghost" id="bBack">⚙️ Change shot</button></div>`;
+  $('#main').innerHTML = h;
+  ST.bindPhoto(i => { P.sel = P.sel === i ? -1 : i; result(); }, (x, y) => { if (!P.busy && P.r) point(x, y); });
+  $('#bNew').onclick = () => $('#inCam').click(); $('#bBack').onclick = () => { P = null; home(); };
+}
+async function newPhoto(file) {
+  let img; try { img = await ST.loadImg(file); } catch (e) { toast(e.message); return; }
+  const s = ST.shrink(img, 1400, .85); P = { url: s.url, b64: s.b64, feats: [], sel: -1, busy: 'Reading the light…', r: null }; result();
+  try {
+    const r = await ST.gemini(SYS, [ST.imgPart(s.b64), { text: `Camera: Nikon ${C.cam} with ${C.lens}. Shot wanted: ${C.goal}. Time now: ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.
+Give: "light" (one line describing the light: direction, hard/soft, colour), "summary" (the plan in one sentence), "settings" ({"mode","aperture","shutter","iso","wb","focus","area","metering","drive","exp_comp","flash"} – short values like "f/2.8", "1/250", "Auto ISO, max 3200", "AF-C", "Single-point"), "how" (3–6 steps naming the actual ${C.cam} buttons/dials/menus), "composition" (2–4 framing tips for this exact scene), "watch" (one thing likely to go wrong here, or ""), "features" (up to 5 {"label":"1–3 words","note":"advice about this part of the scene","box_2d":[ymin,xmin,ymax,xmax] 0–1000} – e.g. the sky, the subject, a distracting background, a light source).
+JSON: {...}` }], { temp: .3 });
+    P.r = r; P.feats = (r.features || []).filter(f => f.label && Array.isArray(f.box_2d));
+  } catch (e) { toast(ST.errMsg(e)); }
+  P.busy = ''; result();
+}
+async function point(x, y) {
+  P.busy = 'Looking at that…'; P.pt = [x, y]; result();
+  try { const r = await ST.gemini(SYS, [ST.imgPart(P.b64), { text: `Shooting a ${C.goal} on a ${C.cam}. What's at x=${Math.round(x)}, y=${Math.round(y)} (0–1000 from top-left) and what should the photographer do about it? JSON: {"label":"1–3 words","note":"1–2 sentences","box_2d":[ymin,xmin,ymax,xmax]}` }]);
+    if (r.label) { if (!Array.isArray(r.box_2d)) r.box_2d = [y - 50, x - 50, y + 50, x + 50]; r.pt = [x, y]; P.feats.push(r); P.sel = P.feats.length - 1; } } catch (e) { toast(ST.errMsg(e)); }
+  P.busy = ''; P.pt = null; result();
+}
+const onPick = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) newPhoto(f); };
+$('#inCam').onchange = onPick; $('#inGal').onchange = onPick;
+home();
+}
+</script>
+</body>
+</html>

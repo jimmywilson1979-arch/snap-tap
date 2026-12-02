@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2a1f2b">
+<title>Photo Book Sorter</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#1f1720;--card:#2a1f2b;--card2:#382a39;--line:#523d54;--ink:#fdf5fb;--muted:#d4bcd2;--accent:#f7a8c4;--accent-ink:#3a0b1e;--nav:#170f18}
+main{max-width:1000px}header{max-width:1000px}
+.bar{height:10px;border-radius:99px;background:var(--card2);overflow:hidden}.bar i{display:block;height:100%;background:var(--accent);width:0}
+.ch{margin:14px 0 6px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.ch b{font-size:18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px}
+.th{position:relative;aspect-ratio:1;border-radius:8px;overflow:hidden;border:3px solid transparent;padding:0;background:#000;cursor:pointer}
+.th img{width:100%;height:100%;object-fit:cover;display:block}
+.th.hl{border-color:var(--accent)}
+.th.out img{opacity:.3}
+.th .s{position:absolute;right:4px;top:4px;font-size:16px}
+.mv{position:fixed;inset:auto 0 0 0;background:var(--card);border-top:1px solid var(--line);padding:12px 14px calc(16px + env(safe-area-inset-bottom,0px));z-index:30;max-height:70vh;overflow-y:auto}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{border:1px solid var(--line);background:var(--card2);color:var(--ink);border-radius:99px;padding:8px 12px;font:600 14px system-ui;cursor:pointer;min-height:40px}
+.chips button.on{background:var(--accent);color:var(--accent-ink)}
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" alt=""><h1>Photo Book Sorter</h1><div class="sub" id="hdr"></div></header>
+<main id="main"></main>
+<nav>
+  <button data-tab="sort" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h6a2 2 0 012 2v12a2 2 0 00-2-2H4zM20 5h-6a2 2 0 00-2 2v12a2 2 0 012-2h6z"/></svg>Book</button>
+  <button data-tab="export"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>Export</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
+</nav>
+<input type="file" id="inFiles" accept="image/*" multiple class="hide">
+<div id="sheet"></div>
+<script src="../shared/st.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+const EVENTS = {
+  wedding: ['Getting ready', 'Details', 'Venue', 'Arrivals', 'Ceremony', 'Rings & vows', 'First kiss', 'Confetti', 'Couple portraits', 'Family groups', 'Guests & candids', 'Reception & food', 'Speeches', 'Cake', 'First dance', 'Party', 'Kids', 'Evening'],
+  christening: ['Getting ready', 'Details', 'Arrivals', 'The service', 'Family groups', 'Guests & candids', 'Party & food', 'Cake', 'Kids'],
+  party: ['Setting up', 'Details & decorations', 'Arrivals', 'Guests & candids', 'Food & drink', 'Cake', 'Games & activities', 'Dancing', 'Groups', 'Kids'],
+  holiday: ['Travel', 'Places', 'Beach & pool', 'Food', 'Activities', 'People', 'Evenings', 'Kids'] };
+let kind = 'wedding', PH = [], busy = null, tab = 'sort', perChapter = 0;
+const SYS = `You are a wedding and event photographer sorting photos into a photo book. Judge each photo by what is happening in it (the moment, the setting, the objects) – never try to identify who anyone is.`;
+
+async function exifTime(file) { // DateTimeOriginal from JPEG EXIF
+  try { const buf = new DataView(await file.slice(0, 131072).arrayBuffer()); if (buf.getUint16(0) !== 0xFFD8) return null; let o = 2;
+    while (o < buf.byteLength - 4) { const mk = buf.getUint16(o), len = buf.getUint16(o + 2);
+      if (mk === 0xFFE1 && buf.getUint32(o + 4) === 0x45786966) { const t = o + 10, le = buf.getUint16(t) === 0x4949, u16 = p => buf.getUint16(t + p, le), u32 = p => buf.getUint32(t + p, le);
+        const find = (ifd, tag) => { const n = u16(ifd); for (let i = 0; i < n; i++) { const e = ifd + 2 + i * 12; if (u16(e) === tag) return e; } return -1; };
+        const ex = find(u32(4), 0x8769); if (ex < 0) return null; const d = find(u32(ex + 8), 0x9003); if (d < 0) return null;
+        let s = ''; const off = u32(d + 8); for (let i = 0; i < 19; i++) s += String.fromCharCode(buf.getUint8(t + off + i)); const m = s.match(/(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/); return m ? Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : null; }
+      if ((mk & 0xFF00) !== 0xFF00) break; o += 2 + len; } } catch (e) {} return null; }
+async function thumb(file) { try { const bm = await createImageBitmap(file); const s = Math.min(1, 512 / Math.max(bm.width, bm.height)); const c = document.createElement('canvas'); c.width = bm.width * s; c.height = bm.height * s; c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', .75); } catch (e) { const im = await ST.loadImg(file); return ST.shrink(im, 512, .75).url; } }
+
+async function load(files) {
+  files = [...files].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|heic|webp)$/i.test(f.name)); if (!files.length) return;
+  busy = { n: 0, of: files.length, what: 'Reading photos' }; render();
+  for (const f of files) { const [t, url] = await Promise.all([exifTime(f), thumb(f)]); PH.push({ id: PH.length, file: f, name: f.name, t, url, ch: null, score: 5, in: true, note: '' }); busy.n++; if (busy.n % 4 === 0) progress(); }
+  PH.sort((a, b) => (a.t ?? 0) - (b.t ?? 0) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+  busy = null; render(); tag();
+}
+async function tag() {
+  const todo = PH.filter(p => !p.ch); if (!todo.length) return;
+  if (!ST.keyInfo().key) { toast('Add your Gemini key in Settings to sort them'); return; }
+  const chapters = EVENTS[kind]; busy = { n: 0, of: todo.length, what: 'Sorting into chapters' }; render();
+  for (let i = 0; i < todo.length; i += 8) {
+    const batch = todo.slice(i, i + 8), parts = [];
+    batch.forEach((p, k) => { parts.push({ text: 'Photo ' + (k + 1) + ':' }); parts.push(ST.imgPart(p.url.split(',')[1])); });
+    parts.push({ text: `Event type: ${kind}. Chapters: ${JSON.stringify(chapters)}.
+For each photo give "i" (number), "chapter" (exactly one of the chapters), "score" (1–10: how strong it is for the book – emotion, sharpness, composition), "note" (2–5 words).
+JSON: {"photos":[...]}` });
+    try { const r = await ST.gemini(SYS, parts, { temp: .1 }); (r.photos || []).forEach(x => { const p = batch[(+x.i || 0) - 1]; if (p) { p.ch = chapters.includes(x.chapter) ? x.chapter : chapters[chapters.length - 1]; p.score = +x.score || 5; p.note = x.note || ''; } }); }
+    catch (e) { toast(ST.errMsg(e)); break; }
+    busy.n = Math.min(todo.length, i + 8); progress();
+  }
+  PH.forEach(p => { if (!p.ch) p.ch = 'Unsorted'; }); busy = null; pick(); render();
+}
+function pick() { if (!perChapter) { PH.forEach(p => p.in = true); return; } chapters().forEach(c => { const list = PH.filter(p => p.ch === c).sort((a, b) => b.score - a.score); list.forEach((p, i) => p.in = i < perChapter); }); }
+function chapters() { const order = EVENTS[kind].concat('Unsorted'); return order.filter(c => PH.some(p => p.ch === c)); }
+function progress() { const b = $('#prog i'), t = $('#progT'); if (b && busy) b.style.width = busy.n / busy.of * 100 + '%'; if (t && busy) t.textContent = `${busy.what}: ${busy.n} of ${busy.of}…`; }
+
+function show(t) { tab = t; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.tab));
+function render() { const n = PH.filter(p => p.in).length; $('#hdr').textContent = PH.length ? `${n} of ${PH.length} in the book` : ''; ({ sort: renderSort, export: renderExport, settings: renderSettings })[tab](); }
+function renderSort() {
+  const m = $('#main');
+  if (busy) { m.innerHTML = `<div class="card"><h2>${esc(busy.what)}</h2><div class="bar" id="prog"><i></i></div><p class="muted small" id="progT"></p><p class="muted small">Only small previews are sent to Gemini to judge the moment – it never tries to work out who anyone is.</p></div>`; progress(); return; }
+  if (!PH.length) { m.innerHTML = `<div class="card"><h2>Sort an event into a photo book</h2><p class="muted">Load the photos from the day. Each one goes into a chapter in the order the day happened (getting ready, ceremony, confetti, speeches, cake, first dance…), and the strongest shots are picked for the book.</p>
+      <div class="chips" style="margin:10px 0">${Object.keys(EVENTS).map(k => `<button data-k="${k}" class="${k === kind ? 'on' : ''}">${k[0].toUpperCase() + k.slice(1)}</button>`).join('')}</div>
+      <button class="btn full" id="bLoad">📂 Choose photos</button><p class="muted small" style="margin:10px 0 0">Use JPEGs. Works for guest uploads from Picture Portal too.</p></div>`;
+    document.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { kind = b.dataset.k; render(); }); $('#bLoad').onclick = () => $('#inFiles').click(); return; }
+  let h = `<div class="card"><div class="small muted">Best photos per chapter</div><div class="chips" style="margin-top:6px">${[[0, 'All'], [4, '4'], [8, '8'], [12, '12'], [20, '20']].map(([v, l]) => `<button data-pc="${v}" class="${perChapter === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <p class="muted small" style="margin:8px 0 0">Tap a photo to move it to another chapter or take it in/out of the book.</p></div>`;
+  chapters().forEach((c, ci) => { const list = PH.filter(p => p.ch === c); h += `<div class="ch"><b>${ci + 1}. ${esc(c)}</b><span class="small muted">${list.filter(p => p.in).length}/${list.length}</span></div><div class="grid">${list.map(p => `<button class="th ${p.in ? '' : 'out'} ${p.score >= 8 ? 'hl' : ''}" data-id="${p.id}"><img src="${p.url}" loading="lazy" alt="">${p.score >= 8 ? '<span class="s">⭐</span>' : ''}</button>`).join('')}</div>`; });
+  h += `<button class="btn ghost full" style="margin-top:14px" id="bAdd">➕ Add more photos</button>`;
+  m.innerHTML = h;
+  document.querySelectorAll('[data-pc]').forEach(b => b.onclick = () => { perChapter = +b.dataset.pc; pick(); render(); });
+  document.querySelectorAll('.th').forEach(b => b.onclick = () => sheet(PH.find(p => p.id === +b.dataset.id)));
+  $('#bAdd').onclick = () => $('#inFiles').click();
+}
+function sheet(p) {
+  const s = $('#sheet'); s.innerHTML = `<div class="mv"><div class="row" style="justify-content:space-between"><b>${esc(p.name)}</b><button class="btn ghost sm" id="mvX">Close</button></div>
+    <img src="${p.url}" alt="" style="width:100%;max-height:34vh;object-fit:contain;margin:8px 0;border-radius:8px">
+    <div class="small muted">${esc(p.note)} · ${p.score}/10</div>
+    <button class="btn full" style="margin:10px 0" id="mvIn">${p.in ? '➖ Leave out of the book' : '➕ Put in the book'}</button>
+    <div class="small muted">Move to chapter:</div><div class="chips" style="margin-top:6px">${EVENTS[kind].map(c => `<button data-c="${esc(c)}" class="${c === p.ch ? 'on' : ''}">${esc(c)}</button>`).join('')}</div></div>`;
+  $('#mvX').onclick = () => s.innerHTML = '';
+  $('#mvIn').onclick = () => { p.in = !p.in; s.innerHTML = ''; render(); };
+  s.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { p.ch = b.dataset.c; s.innerHTML = ''; render(); });
+}
+function renderExport() {
+  if (!PH.length) { $('#main').innerHTML = `<div class="card muted">Load and sort some photos first.</div>`; return; }
+  const book = chapters().map(c => [c, PH.filter(p => p.ch === c && p.in)]).filter(([, l]) => l.length);
+  $('#main').innerHTML = `<div class="card"><h2>Your book</h2><p class="muted">${book.reduce((a, [, l]) => a + l.length, 0)} photos in ${book.length} chapters, in the order of the day.</p>
+    <button class="btn full" id="bZip">📦 Download as numbered folders (zip)</button>
+    <p class="muted small">Each chapter is a numbered folder and the photos are numbered in order (01 Getting ready / 001_DSC_1234.jpg…) – upload them in that order to FreePrints, Bookvault or any photo book maker. Your original files are used, untouched.</p>
+    <button class="btn ghost full" id="bList">📋 Copy the running order</button><div id="zipMsg" class="small muted" style="margin-top:8px"></div></div>`;
+  $('#bList').onclick = () => ST.copy(book.map(([c, l], i) => `${i + 1}. ${c}\n` + l.map(p => '   ' + p.name).join('\n')).join('\n'));
+  $('#bZip').onclick = async () => { const msg = $('#zipMsg'); msg.textContent = 'Preparing…';
+    try { if (!window.JSZip) await new Promise((ok, bad) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'; s.onload = ok; s.onerror = bad; document.head.appendChild(s); });
+      const z = new JSZip(); let n = 0; book.forEach(([c, l], i) => { const dir = String(i + 1).padStart(2, '0') + ' ' + c.replace(/[\\/:*?"<>|&]/g, ''); l.forEach(p => { n++; z.file(`${dir}/${String(n).padStart(3, '0')}_${p.name}`, p.file); }); });
+      const blob = await z.generateAsync({ type: 'blob', compression: 'STORE' }, m => msg.textContent = `Zipping… ${Math.round(m.percent)}%`);
+      ST.download(URL.createObjectURL(blob), 'photo-book-' + ST.today() + '.zip'); msg.textContent = `Done – ${n} photos.`; } catch (e) { msg.textContent = "Couldn't make the zip."; } };
+}
+function renderSettings() { $('#main').innerHTML = ST.keyCard(); ST.bindKeyCard(renderSettings); }
+$('#inFiles').onchange = e => { const f = e.target.files; if (f && f.length) load(f).then(() => e.target.value = ''); };
+show('sort');
+}
+</script>
+</body>
+</html>

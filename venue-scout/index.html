@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1e1a14">
+<title>Venue Scout</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#18150f;--card:#231f17;--card2:#2f291e;--line:#463d2c;--ink:#faf5ea;--muted:#c9bc9f;--accent:#f0b35a;--accent-ink:#2d1c00;--nav:#110f0a}
+.sun{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.sun div{background:var(--card2);border-radius:12px;padding:8px;text-align:center}.sun b{display:block;font-size:18px}.sun span{font-size:12px;color:var(--muted)}
+.spot{display:grid;grid-template-columns:84px 1fr;gap:12px;align-items:center;cursor:pointer}
+.spot img{width:84px;height:64px;object-fit:cover;border-radius:10px}
+.pin{position:absolute;transform:translate(-50%,-100%);background:var(--accent);color:var(--accent-ink);font:800 13px system-ui;border-radius:99px 99px 99px 0;min-width:26px;height:26px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;cursor:pointer;padding:0 6px}
+.pin.ai{background:#7cc4ff;color:#002033}
+.note{display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:start;padding:8px 0;border-top:1px solid var(--line)}
+.note:first-child{border-top:0}.note .n{background:var(--accent);color:var(--accent-ink);border-radius:99px;text-align:center;font-weight:800;font-size:13px;line-height:24px}
+.note .n.ai{background:#7cc4ff;color:#002033}
+#printArea{display:none}
+@media print{body>*:not(#printArea){display:none!important}#printArea{display:block;color:#111;font:12pt Georgia,serif}#printArea .ps{page-break-inside:avoid;margin-bottom:18pt}#printArea img{width:100%;max-height:9cm;object-fit:contain}#printArea h1{font-size:22pt}#printArea h2{font-size:15pt;margin:8pt 0 4pt}}
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" alt=""><h1>Venue Scout</h1><div class="sub">Plan the shots before the day</div></header>
+<main id="main"></main>
+<nav>
+  <button data-tab="venues" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-6-7-11a7 7 0 0114 0c0 5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>Venues</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
+</nav>
+<div id="printArea"></div>
+<input type="file" id="inCam" accept="image/*" capture="environment" class="hide">
+<input type="file" id="inGal" accept="image/*" class="hide">
+<script src="../shared/st.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+/* photos live in IndexedDB (lots of room), everything else in localStorage */
+const idb = (() => { let dbp = null; const db = () => dbp || (dbp = new Promise((ok, bad) => { const r = indexedDB.open('venuescout', 1); r.onupgradeneeded = () => r.result.createObjectStore('img'); r.onsuccess = () => ok(r.result); r.onerror = () => bad(r.error); }));
+  const tx = async (mode, fn) => { const d = await db(); return new Promise((ok, bad) => { const t = d.transaction('img', mode), s = t.objectStore('img'), r = fn(s); t.oncomplete = () => ok(r && r.result); t.onerror = () => bad(t.error); }); };
+  return { get: k => tx('readonly', s => s.get(k)), set: (k, v) => tx('readwrite', s => s.put(v, k)), del: k => tx('readwrite', s => s.delete(k)) }; })();
+const KEY = 'venuescout_v1';
+let V = []; try { V = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(V)); } catch (e) { toast('Storage full'); } };
+const uid = () => Math.random().toString(36).slice(2, 9);
+let tab = 'venues', cur = null, spot = null, imgCache = {}, busy = '', pending = null;
+const SYS = `You are an award-winning UK wedding photographer scouting a venue. From a photo of a spot, suggest the best shots there: where to put the couple or group, which way to face them for the light, lens and angle, and what to avoid in the background. Practical and specific.`;
+const PRESETS = [['Celtic Manor', 51.5966, -2.9449], ['Hay-on-Wye', 52.0745, -3.1253]];
+
+/* ---- sun times (good to a minute or two) ---- */
+function sunElev(t, lat, lng) {
+  const r = Math.PI / 180, d = (t - Date.UTC(2000, 0, 1, 12)) / 864e5, g = (357.529 + 0.98560028 * d) * r, q = 280.459 + 0.98564736 * d;
+  const L = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * r, e = (23.439 - 3.6e-7 * d) * r;
+  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)) / r, dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const gmst = (18.697374558 + 24.06570982441908 * d) % 24, ha = (gmst * 15 + lng - ra) * r;
+  return Math.asin(Math.sin(lat * r) * Math.sin(dec) + Math.cos(lat * r) * Math.cos(dec) * Math.cos(ha)) / r;
+}
+function sunTimes(dateStr, lat, lng) {
+  const day = new Date(dateStr + 'T00:00:00'), start = day.getTime(), out = {}; let prev = null;
+  const cross = (k, lvl, up) => { if (!out[k] && prev !== null) { const a = prev.e - lvl, b = cur2.e - lvl; if (up ? a < 0 && b >= 0 : a > 0 && b <= 0) out[k] = new Date(cur2.t); } };
+  let cur2; for (let m = 0; m <= 1440; m++) { cur2 = { t: start + m * 6e4, e: sunElev(start + m * 6e4, lat, lng) }; cross('rise', -0.833, true); cross('gEndAm', 6, true); cross('gStart', 6, false); cross('set', -0.833, false); cross('blue', -6, false); prev = cur2; }
+  return out;
+}
+const hm = d => d ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '–';
+
+function show(t) { tab = t; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => { cur = spot = null; show(b.dataset.tab); });
+function render() { if (tab === 'settings') return renderSettings(); if (spot) return renderSpot(); if (cur) return renderVenue(); renderVenues(); }
+async function imgURL(k) { if (imgCache[k]) return imgCache[k]; const b = await idb.get(k); if (!b) return ''; return imgCache[k] = URL.createObjectURL(b); }
+
+function renderVenues() {
+  let h = V.map(v => `<div class="card spot" data-v="${v.id}"><img data-img="${v.spots[0] ? v.spots[0].img : ''}" alt=""><div><b>${esc(v.name)}</b><div class="small muted">${esc(v.date || 'no date')} · ${v.spots.length} spot${v.spots.length === 1 ? '' : 's'}</div></div></div>`).join('');
+  h += `<div class="card"><h2>New venue</h2><label class="f">Venue<input id="vName" placeholder="e.g. Celtic Manor"></label>
+    <label class="f" style="margin-top:8px">Wedding date<input id="vDate" type="date" value="${ST.today()}"></label>
+    <button class="btn full" style="margin-top:12px" id="bNewV">➕ Start scouting</button></div>`;
+  $('#main').innerHTML = h;
+  document.querySelectorAll('[data-v]').forEach(c => c.onclick = () => { cur = V.find(v => v.id === c.dataset.v); render(); });
+  document.querySelectorAll('img[data-img]').forEach(async i => { if (i.dataset.img) i.src = await imgURL(i.dataset.img); else i.style.visibility = 'hidden'; });
+  $('#bNewV').onclick = () => { const name = $('#vName').value.trim() || 'Venue'; const p = PRESETS.find(x => name.toLowerCase().includes(x[0].toLowerCase()));
+    cur = { id: uid(), name, date: $('#vDate').value, lat: p ? p[1] : null, lng: p ? p[2] : null, spots: [] }; V.unshift(cur); save(); render(); };
+}
+function renderVenue() {
+  const v = cur, st = v.lat != null && v.date ? sunTimes(v.date, v.lat, v.lng) : null;
+  let h = `<button class="btn ghost sm" id="back" style="margin-top:8px">◀ Venues</button>
+    <div class="card"><h2>${esc(v.name)}</h2><label class="f">Date<input id="vDate" type="date" value="${esc(v.date || '')}"></label>
+    ${st ? `<div class="sun" style="margin-top:10px"><div><b>${hm(st.gStart)}</b><span>Golden hour</span></div><div><b>${hm(st.set)}</b><span>Sunset</span></div><div><b>${hm(st.blue)}</b><span>Blue hour ends</span></div></div><p class="small muted" style="margin:6px 0 0">Sunrise ${hm(st.rise)} · morning golden light until ${hm(st.gEndAm)}</p>`
+      : `<p class="small muted">Add the venue's location to see golden hour and sunset.</p><div class="btns">${PRESETS.map((p, i) => `<button class="btn ghost sm" data-pre="${i}">${p[0]}</button>`).join('')}</div><button class="btn ghost sm full" style="margin-top:8px" id="here">📍 I'm at the venue now</button>`}</div>
+    <div class="card"><h2>Spots</h2>${v.spots.map(s => `<div class="spot" data-s="${s.id}" style="padding:6px 0"><img data-img="${s.img}" alt=""><div><b>${esc(s.title || 'Spot')}</b><div class="small muted">${s.pins.length} note${s.pins.length === 1 ? '' : 's'}${s.ideas && s.ideas.length ? ' · ' + s.ideas.length + ' ideas' : ''}</div></div></div>`).join('') || '<p class="muted" style="margin:0">Walk round and snap each spot you might use – the doors, the staircase, the tree by the lake…</p>'}
+    <div class="btns" style="margin-top:12px"><button class="btn" id="bCam">📷 Add a spot</button><button class="btn ghost" id="bGal">🖼️ Gallery</button></div></div>
+    ${v.spots.length ? `<button class="btn ghost full" id="bPrint">🖨️ Print the shot plan</button>` : ''}
+    <button class="btn ghost full" style="margin-top:10px;color:#ff9a8f" id="bDelV">Delete this venue</button>`;
+  $('#main').innerHTML = h;
+  document.querySelectorAll('img[data-img]').forEach(async i => i.src = await imgURL(i.dataset.img));
+  $('#back').onclick = () => { cur = null; render(); };
+  $('#vDate').onchange = e => { v.date = e.target.value; save(); render(); };
+  document.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { const p = PRESETS[+b.dataset.pre]; v.lat = p[1]; v.lng = p[2]; save(); render(); });
+  if ($('#here')) $('#here').onclick = () => navigator.geolocation ? navigator.geolocation.getCurrentPosition(p => { v.lat = p.coords.latitude; v.lng = p.coords.longitude; save(); render(); }, () => toast("Couldn't get your location")) : toast('No location on this browser');
+  document.querySelectorAll('[data-s]').forEach(c => c.onclick = () => { spot = v.spots.find(s => s.id === c.dataset.s); render(); });
+  $('#bCam').onclick = () => $('#inCam').click(); $('#bGal').onclick = () => $('#inGal').click();
+  if ($('#bPrint')) $('#bPrint').onclick = printPlan;
+  $('#bDelV').onclick = e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Tap again to delete'; return; } v.spots.forEach(s => idb.del(s.img)); V = V.filter(x => x !== v); cur = null; save(); render(); };
+}
+async function renderSpot() {
+  const s = spot, url = await imgURL(s.img), all = s.pins.concat((s.ideas || []).filter(i => i.box_2d).map(i => ({ ai: true, x: (i.box_2d[1] + i.box_2d[3]) / 2, y: (i.box_2d[0] + i.box_2d[2]) / 2, note: i.idea })));
+  let h = `<button class="btn ghost sm" id="back" style="margin-top:8px">◀ ${esc(cur.name)}</button>
+    <label class="f" style="margin-top:10px">Spot name<input id="sTitle" value="${esc(s.title)}" placeholder="e.g. Grand staircase"></label>
+    <div class="photo" id="sp"><img src="${url}" alt="">${all.map((p, i) => `<button class="pin ${p.ai ? 'ai' : ''}" style="left:${p.x / 10}%;top:${p.y / 10}%">${i + 1}</button>`).join('')}${busy ? `<div class="busy"><span class="spin"></span>${esc(busy)}</div>` : ''}</div>
+    <p class="muted small" style="margin:8px 2px">Tap the photo to pin a note (where the couple stand, the light, the bin to hide…).</p>
+    ${pending ? `<div class="card" style="border-color:var(--accent)"><label class="f">Note for pin ${all.length + 1}<input id="pNote" placeholder="e.g. Couple here, face the window"></label><div class="btns" style="margin-top:8px"><button class="btn" id="pSave">Save</button><button class="btn ghost" id="pCancel">Cancel</button></div></div>` : ''}
+    <div class="card">${all.length ? all.map((p, i) => `<div class="note"><span class="n ${p.ai ? 'ai' : ''}">${i + 1}</span><span>${esc(p.note)}</span>${p.ai ? '<span class="small muted">idea</span>' : `<button class="btn ghost sm" data-rm="${i}">✕</button>`}</div>`).join('') : '<p class="muted" style="margin:0">No notes yet.</p>'}</div>
+    <button class="btn full" id="bIdeas">✨ ${s.ideas && s.ideas.length ? 'New shot ideas' : 'Suggest shots here'}</button>
+    <button class="btn ghost full" style="margin-top:10px;color:#ff9a8f" id="bDel">Delete this spot</button>`;
+  $('#main').innerHTML = h;
+  $('#back').onclick = () => { spot = null; pending = null; render(); };
+  $('#sTitle').onchange = e => { s.title = e.target.value.trim(); save(); };
+  $('#sp').onclick = e => { if (busy || e.target.closest('.pin')) return; const r = e.currentTarget.getBoundingClientRect(); pending = { x: (e.clientX - r.left) / r.width * 1000, y: (e.clientY - r.top) / r.height * 1000 }; renderSpot().then(() => $('#pNote') && $('#pNote').focus()); };
+  if ($('#pSave')) { $('#pSave').onclick = () => { const n = $('#pNote').value.trim(); if (n) { s.pins.push({ x: Math.round(pending.x), y: Math.round(pending.y), note: n }); save(); } pending = null; renderSpot(); }; $('#pCancel').onclick = () => { pending = null; renderSpot(); }; }
+  document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { s.pins.splice(+b.dataset.rm, 1); save(); renderSpot(); });
+  $('#bIdeas').onclick = ideas;
+  $('#bDel').onclick = e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Tap again'; return; } idb.del(s.img); cur.spots = cur.spots.filter(x => x !== s); spot = null; save(); render(); };
+}
+async function ideas() {
+  const s = spot, st = cur.lat != null && cur.date ? sunTimes(cur.date, cur.lat, cur.lng) : null;
+  busy = 'Planning shots…'; await renderSpot();
+  try { const b = await idb.get(s.img); const im = await ST.loadImg(URL.createObjectURL(b)); const sh = ST.shrink(im, 1200, .85);
+    const r = await ST.gemini(SYS, [ST.imgPart(sh.b64), { text: `Venue: ${cur.name}. Spot: ${s.title || 'unnamed'}. Wedding date: ${cur.date || 'unknown'}${st ? `, golden hour from ${hm(st.gStart)}, sunset ${hm(st.set)}` : ''}. My notes: ${s.pins.map(p => p.note).join('; ') || 'none'}.
+Give 3–5 shot ideas for this spot. For each: "idea" (one or two sentences: the shot, where people stand, which way they face, lens/angle, best time of day), "box_2d" [ymin,xmin,ymax,xmax] 0–1000 where the subject should be in this view.
+JSON: {"ideas":[...]}` }], { temp: .6 });
+    s.ideas = (r.ideas || []).slice(0, 6); save(); } catch (e) { toast(ST.errMsg(e)); }
+  busy = ''; renderSpot();
+}
+async function addSpot(file) {
+  let img; try { img = await ST.loadImg(file); } catch (e) { toast(e.message); return; }
+  const s = ST.shrink(img, 1600, .85); const blob = await new Promise(ok => s.canvas.toBlob(ok, 'image/jpeg', .85));
+  const id = uid(); await idb.set('i' + id, blob);
+  spot = { id, title: '', img: 'i' + id, pins: [], ideas: [] }; cur.spots.push(spot); save(); render();
+}
+async function printPlan() {
+  const v = cur, st = v.lat != null && v.date ? sunTimes(v.date, v.lat, v.lng) : null;
+  let h = `<h1>${esc(v.name)} – shot plan</h1><p>${esc(v.date || '')}${st ? ` · Golden hour ${hm(st.gStart)} · Sunset ${hm(st.set)} · Blue hour ends ${hm(st.blue)}` : ''}</p>`;
+  for (const s of v.spots) { const url = await imgURL(s.img); h += `<div class="ps"><h2>${esc(s.title || 'Spot')}</h2><img src="${url}" alt=""><ol>${s.pins.map(p => `<li>${esc(p.note)}</li>`).join('')}${(s.ideas || []).map(i => `<li><i>Idea:</i> ${esc(i.idea)}</li>`).join('')}</ol></div>`; }
+  $('#printArea').innerHTML = h; setTimeout(() => window.print(), 300);
+}
+function renderSettings() { $('#main').innerHTML = ST.keyCard() + `<div class="card small muted">Venue photos are kept on this phone only.</div>`; ST.bindKeyCard(renderSettings); }
+const onPick = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f && cur) addSpot(f); };
+$('#inCam').onchange = onPick; $('#inGal').onchange = onPick;
+show('venues');
+window.__VS = { sunTimes };
+}
+</script>
+</body>
+</html>

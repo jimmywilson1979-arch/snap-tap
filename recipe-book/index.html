@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#3a2a1c">
+<title>Family Recipe Book</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,500;0,700;1,500&display=swap">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#2b1f15;--card:#3a2a1c;--card2:#4a3624;--line:#634a33;--ink:#fff7ea;--muted:#dcc4a3;--accent:#e8a35a;--accent-ink:#2d1700;--nav:#21170f}
+h1,h2,.serif{font-family:Lora,Georgia,serif}
+.rec{display:grid;grid-template-columns:64px 1fr;gap:12px;align-items:center;cursor:pointer}
+.rec img{width:64px;height:64px;object-fit:cover;border-radius:8px;background:#000}
+textarea{min-height:120px;resize:vertical;font:15px/1.5 system-ui}
+#printArea{display:none}
+@media print{@page{size:A4;margin:16mm}body>*:not(#printArea){display:none!important}#printArea{display:block;color:#2a1b0e;font:11.5pt/1.5 Lora,Georgia,serif}
+ .pcover{height:250mm;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;page-break-after:always}
+ .pcover h1{font-size:40pt;margin:0}.pcover p{font-style:italic;font-size:14pt}
+ .prec{page-break-before:always}.prec h2{font-size:22pt;margin:0 0 2pt}.prec .from{font-style:italic;color:#7a5a3a;margin-bottom:10pt}
+ .pcols{display:grid;grid-template-columns:1fr 1.6fr;gap:14pt}.pcols h3{font-size:12pt;text-transform:uppercase;letter-spacing:1px;color:#a0643a;margin:0 0 4pt}
+ .pcols ul,.pcols ol{margin:0;padding-left:14pt}.pcard{margin-top:14pt;text-align:center}.pcard img{max-width:100%;max-height:95mm;border:6pt solid #fff;box-shadow:0 1pt 4pt #0003;transform:rotate(-1deg)}
+ .pstory{margin-top:10pt;font-style:italic;border-left:3pt solid #e8a35a;padding-left:8pt}.ptoc li{margin:3pt 0}}
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" alt=""><h1>Recipe Book</h1><div class="sub" id="hdr"></div></header>
+<main id="main"></main>
+<nav>
+  <button data-tab="book" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h6a2 2 0 012 2v12a2 2 0 00-2-2H4zM20 5h-6a2 2 0 00-2 2v12a2 2 0 012-2h6z"/></svg>Recipes</button>
+  <button data-tab="print"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M6 14h12v7H6z"/></svg>Make the book</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
+</nav>
+<div id="printArea"></div>
+<input type="file" id="inCam" accept="image/*" capture="environment" class="hide">
+<input type="file" id="inGal" accept="image/*" class="hide">
+<script src="../shared/st.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+const idb = (() => { let dbp = null; const db = () => dbp || (dbp = new Promise((ok, bad) => { const r = indexedDB.open('recipebook', 1); r.onupgradeneeded = () => r.result.createObjectStore('img'); r.onsuccess = () => ok(r.result); r.onerror = () => bad(r.error); }));
+  const tx = async (mode, fn) => { const d = await db(); return new Promise((ok, bad) => { const t = d.transaction('img', mode), s = t.objectStore('img'), r = fn(s); t.oncomplete = () => ok(r && r.result); t.onerror = () => bad(t.error); }); };
+  return { get: k => tx('readonly', s => s.get(k)), set: (k, v) => tx('readwrite', s => s.put(v, k)), del: k => tx('readwrite', s => s.delete(k)) }; })();
+const KEY = 'recipebook_v1';
+let D = { title: "Nan's Kitchen", sub: 'Our family recipes', recipes: [] }; try { D = Object.assign(D, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(D)); } catch (e) { toast('Storage full'); } };
+let tab = 'book', R = null, busy = '', urls = {};
+const SYS = `You transcribe handwritten and typed family recipe cards (often old, faded, in joined-up handwriting, with old measurements like oz, gills, "a knob of butter", "Gas Mark 4"). Copy faithfully – keep the cook's own words and measurements, only fixing obvious spelling. Don't invent missing steps; list words you couldn't read.`;
+const url = async k => urls[k] || (urls[k] = URL.createObjectURL(await idb.get(k)));
+
+function show(t) { tab = t; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => { R = null; show(b.dataset.tab); });
+function render() { $('#hdr').textContent = D.recipes.length ? `${D.recipes.length} recipe${D.recipes.length === 1 ? '' : 's'}` : ''; if (tab === 'settings') return renderSettings(); if (tab === 'print') return renderPrint(); R ? renderEdit() : renderList(); }
+
+function renderList() {
+  let h = `<div class="card"><h2>${esc(D.title)}</h2><p class="muted" style="margin:0 0 12px">Photograph a recipe card – handwriting and all – and it's typed up for you. When you've got a few, make them into a printed family cookbook with the original cards beside each recipe.</p>
+    <div class="btns"><button class="btn" id="bCam">📷 Snap a card</button><button class="btn ghost" id="bGal">🖼️ Gallery</button></div>${busy ? `<div class="row" style="margin-top:12px"><span class="spin"></span><b>${esc(busy)}</b></div>` : ''}</div>`;
+  h += D.recipes.map(r => `<div class="card rec" data-id="${r.id}"><img data-img="${r.img}" alt=""><div><b class="serif">${esc(r.title || 'Untitled')}</b><div class="small muted">${esc(r.from ? 'from ' + r.from : '')}${r.serves ? ' · serves ' + esc(r.serves) : ''}</div></div></div>`).join('');
+  $('#main').innerHTML = h;
+  document.querySelectorAll('img[data-img]').forEach(async i => { try { i.src = await url(i.dataset.img); } catch (e) {} });
+  document.querySelectorAll('.rec').forEach(c => c.onclick = () => { R = D.recipes.find(r => r.id === c.dataset.id); render(); });
+  $('#bCam').onclick = () => $('#inCam').click(); $('#bGal').onclick = () => $('#inGal').click();
+}
+async function addCard(file) {
+  let img; try { img = await ST.loadImg(file); } catch (e) { toast(e.message); return; }
+  const s = ST.shrink(img, 1800, .88); busy = 'Reading the card…'; render();
+  try {
+    const r = await ST.gemini(SYS, [ST.imgPart(s.b64), { text: `Transcribe this recipe. Give "title", "from" (whose recipe, if written on it, else ""), "serves" ("" if not given), "time" ("" if not given), "oven" (temperature/gas mark as written, or ""), "ingredients" (array, one per line, as written), "method" (array of steps, as written), "notes" (any extra notes on the card), "unclear" (array of words or bits you couldn't read).
+JSON: {...}` }], { temp: 0 });
+    const id = 'r' + Date.now().toString(36); const blob = await new Promise(ok => s.canvas.toBlob(ok, 'image/jpeg', .86)); await idb.set('c' + id, blob);
+    R = { id, img: 'c' + id, title: r.title || '', from: r.from || '', serves: r.serves || '', time: r.time || '', oven: r.oven || '', ingredients: r.ingredients || [], method: r.method || [], notes: r.notes || '', story: '', unclear: r.unclear || [] };
+    D.recipes.push(R); save(); toast('Typed up – check it over');
+  } catch (e) { toast(ST.errMsg(e)); }
+  busy = ''; render();
+}
+async function renderEdit() {
+  const r = R;
+  $('#main').innerHTML = `<button class="btn ghost sm" id="back" style="margin-top:8px">◀ All recipes</button>
+    <div class="card"><img data-img="${r.img}" alt="" style="width:100%;border-radius:10px">${(r.unclear || []).length ? `<p class="small" style="color:#ffd27a">⚠️ Couldn't read: ${r.unclear.map(esc).join(', ')} – check against the card.</p>` : ''}</div>
+    <div class="card"><label class="f">Recipe<input id="t" value="${esc(r.title)}"></label>
+      <div class="btns" style="margin-top:8px"><label class="f">Whose recipe<input id="fr" value="${esc(r.from)}" placeholder="e.g. Nan Wilson"></label><label class="f">Serves<input id="sv" value="${esc(r.serves)}"></label></div>
+      <div class="btns" style="margin-top:8px"><label class="f">Time<input id="tm" value="${esc(r.time)}"></label><label class="f">Oven<input id="ov" value="${esc(r.oven)}"></label></div>
+      <label class="f" style="margin-top:8px">Ingredients (one per line)<textarea id="ing">${esc(r.ingredients.join('\n'))}</textarea></label>
+      <label class="f" style="margin-top:8px">Method (one step per line)<textarea id="mt">${esc(r.method.join('\n'))}</textarea></label>
+      <label class="f" style="margin-top:8px">Notes on the card<input id="nt" value="${esc(r.notes)}"></label>
+      <label class="f" style="margin-top:8px">The story behind it (optional – goes in the book)<textarea id="st" style="min-height:70px" placeholder="e.g. Nan made this every Sunday…">${esc(r.story)}</textarea></label>
+      <button class="btn full" style="margin-top:12px" id="sv2">💾 Save</button></div>
+    <button class="btn ghost full" id="del" style="color:#ff9a8f">Delete recipe</button>`;
+  document.querySelectorAll('img[data-img]').forEach(async i => i.src = await url(i.dataset.img));
+  $('#back').onclick = () => { R = null; render(); };
+  $('#sv2').onclick = () => { Object.assign(r, { title: $('#t').value.trim(), from: $('#fr').value.trim(), serves: $('#sv').value.trim(), time: $('#tm').value.trim(), oven: $('#ov').value.trim(), ingredients: $('#ing').value.split('\n').map(x => x.trim()).filter(Boolean), method: $('#mt').value.split('\n').map(x => x.trim()).filter(Boolean), notes: $('#nt').value.trim(), story: $('#st').value.trim(), unclear: [] }); save(); toast('Saved'); R = null; render(); };
+  $('#del').onclick = e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Tap again to delete'; return; } idb.del(r.img); D.recipes = D.recipes.filter(x => x !== r); save(); R = null; render(); };
+}
+function renderPrint() {
+  $('#main').innerHTML = `<div class="card"><h2>Make the book</h2><label class="f">Book title<input id="bt" value="${esc(D.title)}"></label><label class="f" style="margin-top:8px">Line under the title<input id="bs" value="${esc(D.sub)}"></label>
+    <p class="muted small">Prints a cover, a contents page, then one page per recipe with the original card beside it. Choose “Save as PDF” in the print screen to make a file for a print shop.</p>
+    <button class="btn full" id="bP" ${D.recipes.length ? '' : 'disabled'}>🖨️ Print / save as PDF</button></div>`;
+  $('#bt').onchange = e => { D.title = e.target.value.trim() || D.title; save(); }; $('#bs').onchange = e => { D.sub = e.target.value.trim(); save(); };
+  $('#bP').onclick = async () => {
+    const list = D.recipes.slice().sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+    let h = `<div class="pcover"><h1>${esc(D.title)}</h1><p>${esc(D.sub)}</p></div><div style="page-break-after:always"><h2 style="font-size:20pt">Contents</h2><ol class="ptoc">${list.map(r => `<li>${esc(r.title)}${r.from ? ` <i>– ${esc(r.from)}</i>` : ''}</li>`).join('')}</ol></div>`;
+    for (const r of list) h += `<div class="prec"><h2>${esc(r.title)}</h2><div class="from">${r.from ? 'From ' + esc(r.from) : ''}${r.serves ? ' · Serves ' + esc(r.serves) : ''}${r.time ? ' · ' + esc(r.time) : ''}${r.oven ? ' · ' + esc(r.oven) : ''}</div>
+      <div class="pcols"><div><h3>You'll need</h3><ul>${r.ingredients.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div><div><h3>Method</h3><ol>${r.method.map(i => `<li>${esc(i)}</li>`).join('')}</ol>${r.notes ? `<p><i>${esc(r.notes)}</i></p>` : ''}</div></div>
+      ${r.story ? `<div class="pstory">${esc(r.story)}</div>` : ''}<div class="pcard"><img src="${await url(r.img)}" alt=""></div></div>`;
+    $('#printArea').innerHTML = h; setTimeout(() => window.print(), 400);
+  };
+}
+function renderSettings() { $('#main').innerHTML = ST.keyCard() + `<div class="card small muted">Recipes and card photos are kept on this phone.</div>`; ST.bindKeyCard(renderSettings); }
+const onPick = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) addCard(f); };
+$('#inCam').onchange = onPick; $('#inGal').onchange = onPick;
+show('book');
+}
+</script>
+</body>
+</html>
