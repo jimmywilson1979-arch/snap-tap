@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#12202f">
+<title>Unstuck</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#0f1b27;--card:#172636;--card2:#203347;--line:#2e4762;--ink:#eef5fc;--muted:#9fb4cb;--accent:#5ce1a0;--accent-ink:#00301a;--nav:#0a131c;--bad:#ff6b6b;--warn:#ffc857}
+.who{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.who button{border:2px solid var(--line);background:var(--card2);color:var(--ink);border-radius:14px;padding:10px;font:700 16px system-ui;cursor:pointer;min-height:56px}
+.who button.on{border-color:var(--accent);background:#173a2c}
+.who small{display:block;font-weight:500;color:var(--muted);font-size:12px}
+.step{border-left:4px solid var(--line);padding:6px 0 6px 12px;margin:10px 0}
+.step.open{border-color:var(--accent)}
+.step .h{color:var(--warn);font-weight:600}
+.reveal{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.ans{background:#173a2c;border:2px solid var(--accent);border-radius:12px;padding:12px;font-size:18px;font-weight:700}
+.lock{background:var(--card2);border:2px dashed var(--line);border-radius:12px;padding:12px;text-align:center;color:var(--muted)}
+.tag.ok{background:#1f8a4c;border-color:#bfffd9}.tag.err{background:#c0392b;border-color:#ffd1cc}.tag.miss{background:#b7791f;border-color:#ffe6b3}
+.score{font-size:30px;font-weight:800}
+.hist{display:grid;grid-template-columns:56px 1fr;gap:10px;align-items:center;cursor:pointer}
+.hist img{width:56px;height:56px;object-fit:cover;border-radius:8px}
+.pill{display:inline-block;font-size:12px;border-radius:99px;padding:2px 8px;background:var(--card2);margin-right:4px}
+.pill.g{background:#1f5c3d}.pill.a{background:#6b5216}.pill.r{background:#6b2424}
+.chat .q{background:var(--accent);color:var(--accent-ink);border-radius:14px 14px 4px 14px;padding:8px 12px;margin:6px 0 6px auto;max-width:85%;width:fit-content}
+.chat .a{background:var(--card2);border-radius:14px 14px 14px 4px;padding:8px 12px;margin:6px 0;max-width:94%}
+.katex{font-size:1.08em}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.seg button{border:1px solid var(--line);background:var(--card2);color:var(--ink);border-radius:10px;min-height:46px;font:600 15px system-ui;cursor:pointer}
+.seg button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" alt=""><h1>Unstuck</h1><div class="sub" id="hdr"></div></header>
+<main id="main"></main>
+<nav>
+  <button data-tab="home" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Snap</button>
+  <button data-tab="log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-6"/></svg>Progress</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
+</nav>
+<input type="file" id="inCam" accept="image/*" capture="environment" class="hide">
+<input type="file" id="inGal" accept="image/*" class="hide">
+<input type="file" id="inWork" accept="image/*" capture="environment" class="hide">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/contrib/auto-render.min.js"></script>
+<script src="../shared/st.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+const KEY = 'unstuck_v1';
+let D = { who: 'harry', pin: '', board: 'WJEC (Wales)', tier: 'Higher', log: [] }; try { D = Object.assign(D, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(Object.assign({}, D, { log: D.log.slice(0, 120) }))); } catch (e) { D.log = D.log.slice(0, 40); try { localStorage.setItem(KEY, JSON.stringify(D)); } catch (e2) {} } };
+const PEOPLE = { harry: { name: 'Harry', sub: 'Hints first · Year 11 GCSE' }, james: { name: 'James', sub: 'Full workings · anything' } };
+let tab = 'home', mode = 'stuck', Q = null, busy = '';
+const math = el => { try { renderMathInElement(el, { delimiters: [{ left: '$$', right: '$$', display: true }, { left: '$', right: '$', display: false }, { left: '\\(', right: '\\)', display: false }], throwOnError: false }); } catch (e) {} };
+const sys = () => D.who === 'harry'
+  ? `You are a brilliant, patient UK GCSE tutor helping Harry, a Year 11 student (exam board: ${D.board}, ${D.tier} tier where relevant). Your job is to help him UNDERSTAND and work it out himself: use the methods and vocabulary UK schools and the ${D.board} specification use, mention how marks are usually given, and never be patronising. Use LaTeX between $ signs for maths. British English and units.`
+  : `You are an expert, friendly tutor explaining to James, a curious adult (an engineer) who wants the answer AND to understand how to do it himself next time. The problem may be homework (UK GCSE, ${D.board}) or anything from everyday life (bills, DIY, money, betting odds, work maths). Use LaTeX between $ signs for maths. British English and units.`;
+
+/* ---------- screens ---------- */
+function show(t) { tab = t; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => { if (b.dataset.tab === 'home' && tab === 'home') Q = null; show(b.dataset.tab); });
+function render() { $('#hdr').textContent = PEOPLE[D.who].name; ({ home: Q ? renderQ : renderHome, log: renderLog, settings: renderSettings })[tab](); math($('#main')); }
+function renderHome() {
+  $('#main').innerHTML = `<div class="who">${Object.entries(PEOPLE).map(([k, p]) => `<button data-who="${k}" class="${D.who === k ? 'on' : ''}">${p.name}<small>${p.sub}</small></button>`).join('')}</div>
+    <div class="card"><div class="seg"><button data-m="stuck" class="${mode === 'stuck' ? 'on' : ''}">🧩 I'm stuck</button><button data-m="check" class="${mode === 'check' ? 'on' : ''}">✍️ Mark my work</button></div>
+    <p class="muted" style="margin:12px 0">${mode === 'stuck' ? (D.who === 'harry' ? 'Snap the question. You get a hint first, then the next step, then the working – only as much as you need.' : 'Snap any problem – homework, a bill, a DIY job, odds – and get the answer with full workings.') : 'Snap the question and the working (one photo if they fit). It marks it like an examiner and circles where it went wrong.'}</p>
+    <div class="btns"><button class="btn" id="bCam">📷 Snap it</button><button class="btn ghost" id="bGal">🖼️ Gallery</button></div>
+    ${busy ? `<div class="row" style="margin-top:12px"><span class="spin"></span><b>${esc(busy)}</b></div>` : ''}</div>
+    <div class="card"><label class="f">Or type it<textarea id="typed" rows="3" placeholder="e.g. Solve 3x² − 5x − 2 = 0" style="min-height:70px"></textarea></label><button class="btn ghost full" style="margin-top:8px" id="bType">Go</button></div>`;
+  document.querySelectorAll('[data-who]').forEach(b => b.onclick = () => { D.who = b.dataset.who; save(); render(); });
+  document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; render(); });
+  $('#bCam').onclick = () => $('#inCam').click(); $('#bGal').onclick = () => $('#inGal').click();
+  $('#bType').onclick = () => { const t = $('#typed').value.trim(); if (t) start(null, t); };
+}
+
+/* ---------- I'm stuck ---------- */
+async function start(file, typed) {
+  let img = null;
+  if (file) { try { const im = await ST.loadImg(file); const s = ST.shrink(im, 1600, .88); img = { url: s.url, b64: s.b64, canvas: s.canvas }; } catch (e) { toast(e.message); return; } }
+  Q = { id: 'q' + Date.now().toString(36), who: D.who, mode, date: new Date().toISOString(), img, typed, r: null, open: 0, unlocked: D.who === 'james', chat: [], marks: null, tries: [], feats: [], sel: -1 };
+  busy = mode === 'check' ? 'Marking…' : 'Reading the question…'; show('home'); render();
+  try { mode === 'check' ? await mark() : await solve(); logIt(); } catch (e) { toast(ST.errMsg(e)); Q = null; }
+  busy = ''; render();
+}
+async function solve() {
+  const parts = Q.img ? [ST.imgPart(Q.img.b64)] : [];
+  const r = await ST.gemini(sys(), parts.concat({ text: `${Q.typed ? 'Problem: ' + Q.typed : 'The photo shows the problem (possibly several – if so, use the one that is circled/marked, or the first unanswered one).'}
+Solve it. Give: "subject", "topic" (e.g. "Quadratics – factorising"), "question" (the question as you read it, with LaTeX), "steps": array of 2–7 steps, each {"hint": a nudge that helps without giving the step away, "work": the working for this step (LaTeX), "why": one line on why this step}, "answer" (final answer with units, LaTeX), "check" (a quick way to check the answer), "exam_tip" (one exam technique tip: marks, common mistakes, what to show), "confidence" ("high"/"medium"/"low"), "features" (up to 4 {"label":"1–3 words","note":"what this bit of the question tells you","box_2d":[ymin,xmin,ymax,xmax] 0–1000} for key information in the photo; [] if typed).
+JSON: {...}` }), { temp: .1 });
+  Q.r = r; Q.feats = (r.features || []).filter(f => Array.isArray(f.box_2d) && f.label);
+  verify();
+}
+async function verify() {
+  // second opinion: Gemini recomputes the answer with real code, so arithmetic slips get caught
+  const key = ST.keyInfo().key, model = ST.set.model || 'gemini-3.8-flash';
+  if (!key || !Q.r || !/math|physics|chem|money|finance|odds|life/i.test(Q.r.subject + ' ' + Q.r.topic)) return;
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({ tools: [{ code_execution: {} }], contents: [{ role: 'user', parts: [{ text: `Question: ${Q.r.question}\nUse Python code to calculate the answer independently. Then on the last line write exactly: FINAL: <answer>. Then on a new line write MATCH: yes or MATCH: no, saying whether your answer agrees with this proposed answer: ${Q.r.answer}` }] }] }) });
+    if (!res.ok) return; const d = await res.json(); const txt = (d.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('\n');
+    const m = txt.match(/MATCH:\s*(yes|no)/i); if (m) { Q.verified = m[1].toLowerCase() === 'yes' ? 'yes' : 'no'; Q.verifyNote = (txt.match(/FINAL:\s*(.+)/) || [])[1] || ''; if (tab === 'home') render(); }
+  } catch (e) {}
+}
+function renderQ() {
+  const q = Q, r = q.r;
+  let h = q.img ? ST.photoHTML(q.img.url, q.mode === 'check' && q.marks ? q.marks.lines.map(l => ({ ...l, label: l.verdict === 'correct' ? '✓' : l.verdict === 'missing' ? '?' : '✗' })) : q.feats, q.sel, { busy }) : '';
+  if (busy) { $('#main').innerHTML = h || `<div class="card"><div class="row"><span class="spin"></span><b>${esc(busy)}</b></div></div>`; return; }
+  if (q.mode === 'check') return renderMarks(h);
+  if (q.sel >= 0 && q.feats[q.sel]) h += `<div class="card" style="border-color:var(--accent)"><b>${esc(q.feats[q.sel].label)}</b><div>${esc(q.feats[q.sel].note)}</div></div>`;
+  h += `<div class="card"><div class="small muted">${esc(r.subject)} · ${esc(r.topic)}</div><div style="margin-top:6px">${esc(r.question)}</div>
+    ${r.confidence === 'low' ? '<div style="margin-top:8px"><span class="chip warn">⚠ Not fully sure of this one – check with your tutor</span></div>' : ''}</div>`;
+  if (q.who === 'harry' && !q.unlocked) {
+    h += `<div class="card"><h2>Work it out</h2>${r.steps.map((s, i) => i < q.open ? `<div class="step open"><div class="h">💡 ${esc(s.hint)}</div>${i < q.open - 1 || q.showWork ? `<div style="margin-top:6px">${esc(s.work)}</div><div class="small muted">${esc(s.why)}</div>` : ''}</div>` : '').join('')}
+      <div class="reveal">${q.open < r.steps.length ? `<button class="btn" id="bHint">💡 ${q.open ? 'Next hint' : 'Give me a hint'}</button>` : ''}${q.open ? `<button class="btn ghost" id="bWork">👀 Show this step's working</button>` : ''}</div>
+      <div class="row" style="margin-top:12px"><input id="try" placeholder="I think the answer is…"><button class="btn ghost" id="bTry" style="min-width:76px">Check</button></div>
+      ${q.tries.map(t => `<p class="small" style="margin:6px 0 0">${t.ok ? '✅' : '❌'} ${esc(t.a)} – ${esc(t.say)}</p>`).join('')}</div>
+      <div class="lock">🔒 Full answer is locked<br><button class="btn ghost sm" style="margin-top:8px" id="bUnlock">Parent unlock</button></div>`;
+  } else {
+    h += `<div class="card"><h2>Workings</h2>${r.steps.map((s, i) => `<div class="step open"><b>${i + 1}.</b> ${esc(s.work)}<div class="small muted">${esc(s.why)}</div></div>`).join('')}
+      <div class="ans">✅ ${esc(r.answer)}</div>
+      ${q.verified ? `<p class="small" style="margin:8px 0 0">${q.verified === 'yes' ? '🧮 Double-checked with a calculation – it agrees.' : `⚠️ A separate calculation got ${esc(q.verifyNote)} – check this one carefully.`}</p>` : ''}
+      ${r.check ? `<p class="small" style="margin:8px 0 0"><b>Check it:</b> ${esc(r.check)}</p>` : ''}</div>`;
+  }
+  if (r.exam_tip) h += `<div class="card"><b>🎯 Exam tip:</b> ${esc(r.exam_tip)}</div>`;
+  h += chatHTML() + `<div class="btns"><button class="btn ghost" id="bPrac">🔁 3 more like this</button><button class="btn ghost" id="bNew">📷 Next question</button></div>${q.prac ? pracHTML() : ''}`;
+  $('#main').innerHTML = h; bindQ();
+}
+function chatHTML() { return `<div class="card chat"><h2>Ask about it</h2>${Q.chat.map(m => `<div class="${m.q ? 'q' : 'a'}">${esc(m.q || m.a)}</div>`).join('')}<div class="row" style="margin-top:8px"><input id="ask" placeholder="e.g. why do we divide both sides?"><button class="btn" id="bAsk" style="min-width:64px">Ask</button></div></div>`; }
+function pracHTML() { return `<div class="card"><h2>Practice</h2>${Q.prac.map((p, i) => `<div class="step open"><b>${i + 1}.</b> ${esc(p.q)}<details style="margin-top:4px"><summary class="small muted">Answer</summary>${esc(p.a)}</details></div>`).join('')}</div>`; }
+function bindQ() {
+  const q = Q, b = id => $(id);
+  if (q.img) ST.bindPhoto(i => { q.sel = q.sel === i ? -1 : i; render(); }, null);
+  if (b('#bHint')) b('#bHint').onclick = () => { q.open++; q.showWork = false; q.hints = Math.max(q.hints || 0, q.open); logIt(); render(); };
+  if (b('#bWork')) b('#bWork').onclick = () => { q.showWork = true; q.works = (q.works || 0) + 1; logIt(); render(); };
+  if (b('#bTry')) { const go = () => tryAnswer($('#try').value.trim()); b('#bTry').onclick = go; b('#try').onkeydown = e => { if (e.key === 'Enter') go(); }; }
+  if (b('#bUnlock')) b('#bUnlock').onclick = () => { if (!D.pin) { q.unlocked = true; q.usedAnswer = true; logIt(); render(); return; }
+    const box = document.createElement('div'); box.className = 'card'; box.innerHTML = `<label class="f">Parent code<input id="pin" type="password" inputmode="numeric" maxlength="8"></label><button class="btn full" style="margin-top:8px" id="pinGo">Unlock</button>`;
+    b('#bUnlock').closest('.lock').after(box); $('#pin').focus(); $('#pinGo').onclick = () => { if ($('#pin').value === D.pin) { q.unlocked = true; q.usedAnswer = true; logIt(); render(); } else toast('Wrong code'); }; };
+  if (b('#bAsk')) { const go = () => ask($('#ask').value.trim()); b('#bAsk').onclick = go; b('#ask').onkeydown = e => { if (e.key === 'Enter') go(); }; }
+  if (b('#bPrac')) b('#bPrac').onclick = practice;
+  if (b('#bNew')) b('#bNew').onclick = () => { Q = null; render(); };
+}
+async function tryAnswer(a) {
+  if (!a) return; busy = 'Checking…'; render();
+  try { const r = await ST.gemini(sys(), [{ text: `Question: ${Q.r.question}. Correct answer: ${Q.r.answer}. The student says: "${a}". Is it right (allow equivalent forms and sensible rounding)? If wrong, say what kind of slip it might be WITHOUT giving the answer. JSON: {"ok":true/false,"say":"one short line"}` }], { temp: 0 });
+    Q.tries.push({ a, ok: !!r.ok, say: r.say || '' }); if (r.ok) { Q.solvedSelf = true; toast('🎉 Nailed it!'); } logIt(); } catch (e) { toast(ST.errMsg(e)); }
+  busy = ''; render();
+}
+async function ask(text) {
+  if (!text) return; Q.chat.push({ q: text }); busy = 'Thinking…'; render();
+  const lock = Q.who === 'harry' && !Q.unlocked ? ' Do NOT reveal the final answer – guide him with questions and hints.' : '';
+  try { const r = await ST.gemini(sys(), [{ text: `We're working on: ${Q.r.question} (${Q.r.topic}). Steps so far: ${JSON.stringify(Q.r.steps.map(s => s.work))}. Chat so far: ${JSON.stringify(Q.chat.slice(0, -1))}. New question: "${text}". Answer in under 120 words.${lock} JSON: {"answer":""}` }], { temp: .3 });
+    Q.chat.push({ a: r.answer || '' }); } catch (e) { Q.chat.push({ a: ST.errMsg(e) }); }
+  busy = ''; render();
+}
+async function practice() {
+  busy = 'Making practice questions…'; render();
+  try { const r = await ST.gemini(sys(), [{ text: `Make 3 new questions on the same skill as: ${Q.r.question} (${Q.r.topic}), getting slightly harder, in GCSE exam style. JSON: {"qs":[{"q":"","a":"short answer"}]}` }], { temp: .7 }); Q.prac = r.qs || []; } catch (e) { toast(ST.errMsg(e)); }
+  busy = ''; render();
+}
+
+/* ---------- Mark my work ---------- */
+async function mark() {
+  const parts = Q.img ? [ST.imgPart(Q.img.b64)] : [];
+  const r = await ST.gemini(sys(), parts.concat({ text: `${Q.typed ? 'Question and working: ' + Q.typed : 'The photo shows a question and the student\'s working.'}
+Mark it like a ${D.board} GCSE examiner. Give: "subject", "topic", "question" (as read, LaTeX), "marks" (awarded), "out_of" (best estimate of marks available), "lines": array of {"verdict":"correct"|"error"|"missing","note":"short comment","box_2d":[ymin,xmin,ymax,xmax] 0–1000} for each line/step of the working (and where a missing step should be), "first_error" ("" or what went wrong first, WITHOUT giving the corrected answer), "fix_hint" (a hint to fix it), "praise" (one specific thing done well), "answer" (the correct final answer, LaTeX – shown only if unlocked), "exam_tip".
+JSON: {...}` }), { temp: .1 });
+  Q.r = r; Q.marks = { lines: (r.lines || []).filter(l => Array.isArray(l.box_2d)) };
+}
+function renderMarks(h) {
+  const q = Q, r = q.r, pct = r.out_of ? r.marks / r.out_of : 0;
+  if (q.sel >= 0 && q.marks.lines[q.sel]) { const l = q.marks.lines[q.sel]; h += `<div class="card" style="border-color:${l.verdict === 'correct' ? 'var(--accent)' : 'var(--bad)'}"><b>${l.verdict === 'correct' ? '✓ Correct' : l.verdict === 'missing' ? '? Missing step' : '✗ Problem here'}</b><div>${esc(l.note)}</div></div>`; }
+  else if (q.img) h += `<p class="muted small" style="margin:8px 2px">Tap a ✓ or ✗ on the photo to see why.</p>`;
+  h += `<div class="card"><div class="small muted">${esc(r.subject)} · ${esc(r.topic)}</div><div class="score" style="color:${pct >= .8 ? 'var(--accent)' : pct >= .5 ? 'var(--warn)' : 'var(--bad)'}">${r.marks ?? '?'} / ${r.out_of ?? '?'}</div>
+    ${r.praise ? `<p style="margin:6px 0">👍 ${esc(r.praise)}</p>` : ''}${r.first_error ? `<p style="margin:6px 0">🔍 <b>Where it went wrong:</b> ${esc(r.first_error)}</p>` : ''}${r.fix_hint ? `<p style="margin:6px 0">💡 ${esc(r.fix_hint)}</p>` : ''}</div>`;
+  h += q.unlocked || q.who === 'james' ? `<div class="ans">✅ Correct answer: ${esc(r.answer)}</div>` : `<div class="lock">🔒 Have another go first – snap the new working to re-mark it<br><div class="btns" style="margin-top:8px"><button class="btn ghost sm" id="bRemark">📷 Re-mark</button><button class="btn ghost sm" id="bUnlock">Parent unlock</button></div></div>`;
+  if (r.exam_tip) h += `<div class="card"><b>🎯 Exam tip:</b> ${esc(r.exam_tip)}</div>`;
+  h += chatHTML() + `<button class="btn ghost full" id="bNew">📷 Next question</button>`;
+  $('#main').innerHTML = h; bindQ();
+  document.querySelectorAll('#stPic .tag').forEach((t, i) => { const l = q.marks.lines[i]; if (l) t.classList.add(l.verdict === 'correct' ? 'ok' : l.verdict === 'missing' ? 'miss' : 'err'); });
+  if ($('#bRemark')) $('#bRemark').onclick = () => $('#inWork').click();
+}
+async function remark(file) {
+  try { const im = await ST.loadImg(file); const s = ST.shrink(im, 1600, .88); Q.img = { url: s.url, b64: s.b64, canvas: s.canvas }; Q.sel = -1; } catch (e) { toast(e.message); return; }
+  busy = 'Re-marking…'; render(); try { await mark(); Q.remarks = (Q.remarks || 0) + 1; logIt(); } catch (e) { toast(ST.errMsg(e)); } busy = ''; render();
+}
+
+/* ---------- progress log ---------- */
+function logIt() {
+  const q = Q; if (!q || !q.r) return;
+  const e = { id: q.id, who: q.who, mode: q.mode, date: q.date, subject: q.r.subject, topic: q.r.topic, hints: q.hints || 0, usedAnswer: !!q.usedAnswer, solvedSelf: !!q.solvedSelf, marks: q.mode === 'check' ? `${q.r.marks}/${q.r.out_of}` : '', thumb: q.img ? ST.shrink(q.img.canvas, 160, .6).url : '' };
+  D.log = D.log.filter(x => x.id !== e.id); D.log.unshift(e); save();
+}
+function renderLog() {
+  const who = D.who, L = D.log.filter(e => e.who === who), wk = L.filter(e => Date.now() - new Date(e.date) < 7 * 864e5);
+  const topics = {}; L.forEach(e => { const k = e.subject + ' – ' + e.topic; (topics[k] = topics[k] || []).push(e); });
+  const tough = Object.entries(topics).filter(([, l]) => l.some(e => e.usedAnswer || e.hints > 2)).map(([k]) => k);
+  let h = `<div class="card"><h2>${esc(PEOPLE[who].name)}'s week</h2><p style="margin:0">${wk.length} question${wk.length === 1 ? '' : 's'} · ${wk.filter(e => e.solvedSelf).length} worked out himself · ${wk.filter(e => e.usedAnswer).length} needed the answer</p></div>`;
+  if (tough.length) h += `<div class="card"><h2>Topics to work on</h2><ul style="margin:0;padding-left:20px">${tough.slice(0, 10).map(t => `<li>${esc(t)}</li>`).join('')}</ul>
+    <button class="btn ghost full" style="margin-top:10px" id="bTutor">📋 Copy notes for the tutor</button></div>`;
+  h += L.slice(0, 40).map(e => `<div class="card hist">${e.thumb ? `<img src="${e.thumb}" alt="">` : '<div></div>'}<div><b>${esc(e.topic)}</b><div class="small muted">${esc(e.subject)} · ${new Date(e.date).toLocaleDateString('en-GB')}</div><div style="margin-top:4px">${e.mode === 'check' ? `<span class="pill">marked ${esc(e.marks)}</span>` : ''}${e.solvedSelf ? '<span class="pill g">worked it out</span>' : ''}${e.hints ? `<span class="pill a">${e.hints} hint${e.hints > 1 ? 's' : ''}</span>` : ''}${e.usedAnswer ? '<span class="pill r">needed answer</span>' : ''}</div></div></div>`).join('') || '<div class="card muted">Nothing yet.</div>';
+  $('#main').innerHTML = h;
+  if ($('#bTutor')) $('#bTutor').onclick = () => ST.copy(`${PEOPLE[who].name} – topics he's found tricky recently (from his homework app):\n` + tough.map(t => '• ' + t).join('\n'));
+}
+function renderSettings() {
+  $('#main').innerHTML = `<div class="card"><h2>Harry's settings</h2><label class="f">Exam board<select id="sb">${['WJEC (Wales)', 'AQA', 'Edexcel', 'OCR', 'Eduqas'].map(b => `<option ${b === D.board ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
+    <label class="f" style="margin-top:8px">Maths tier<select id="st">${['Higher', 'Intermediate', 'Foundation'].map(b => `<option ${b === D.tier ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
+    <label class="f" style="margin-top:8px">Parent code to unlock answers (leave blank for no code)<input id="sp" type="password" inputmode="numeric" maxlength="8" value="${esc(D.pin)}"></label>
+    <button class="btn full" style="margin-top:10px" id="sSave">Save</button></div>` + ST.keyCard() + `<div class="card"><button class="btn ghost full" id="clr">Clear the progress log</button></div>`;
+  $('#sSave').onclick = () => { D.board = $('#sb').value; D.tier = $('#st').value; D.pin = $('#sp').value.trim(); save(); toast('Saved'); };
+  ST.bindKeyCard(renderSettings);
+  $('#clr').onclick = e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Tap again to clear'; return; } D.log = []; save(); toast('Cleared'); };
+}
+const onPick = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) start(f, null); };
+$('#inCam').onchange = onPick; $('#inGal').onchange = onPick;
+$('#inWork').onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f && Q) remark(f); };
+show('home');
+}
+</script>
+</body>
+</html>

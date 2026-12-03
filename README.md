@@ -25,6 +25,7 @@ Photo apps that share one engine: take a photo, Gemini finds and labels the thin
 - **drawing-life/** – cut out a child's drawing and animate it in a scene; save an 8-second film.
 - **hay-trail/** – clue trail round Hay-on-Wye; photograph each stop for a passport stamp.
 - **home-eyes/** – a spare phone notes where your things are and answers "where's my keys?"; robot-eyes test.
+- **unstuck/** – homework tutor: hints → steps → locked answer for Harry, full workings for James, marks a photo of the working and circles mistakes, practice questions, progress and tutor notes.
 - **shared/** – the Gemini key, calls and photo helpers used by all of them.
 
 The Gemini key is shared with the other apps on the same phone (Flip Check, Poco a Poco, Style Studio).
