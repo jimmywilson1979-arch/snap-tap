@@ -42,7 +42,9 @@ function parseJSON(txt) {
   try { return JSON.parse(txt); } catch (e) { const m = txt.match(/[\[{][\s\S]*[\]}]/); if (m) return JSON.parse(m[0]); throw new Error('Unexpected reply from Gemini. Try again.'); }
 }
 /* parts: array of Gemini parts. opts: {temp, search} – search uses Google Search and returns _sources */
-ST.gemini = async (system, parts, { temp = 0.2, search = false } = {}) => {
+/* think: how hard Gemini 3 models think before answering. 'low' is much faster; 'medium' for maths and marking. */
+let NO_THINK_CFG = false;
+ST.gemini = async (system, parts, { temp = 0.2, search = false, think = 'low', timeout = 90000 } = {}) => {
   const key = ST.keyInfo().key; if (!key) throw new Error('NOKEY');
   if (!navigator.onLine) throw new Error("You're offline – this needs signal.");
   const tried = new Set(); let model = set.model || DEFAULT_MODEL, lastErr = '';
@@ -50,9 +52,11 @@ ST.gemini = async (system, parts, { temp = 0.2, search = false } = {}) => {
     tried.add(model);
     const body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts }], generationConfig: { temperature: temp } };
     if (search) body.tools = [{ google_search: {} }]; else body.generationConfig.responseMimeType = 'application/json';
-    let res;
-    try { res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) }); }
-    catch (e) { lastErr = 'Network problem reaching Gemini.'; await ST.sleep(800); continue; }
+    if (think && !NO_THINK_CFG) body.generationConfig.thinkingConfig = { thinkingLevel: think };
+    let res; const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), timeout);
+    try { res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body), signal: ctl.signal }); }
+    catch (e) { clearTimeout(tm); if (e.name === 'AbortError') throw new Error('Gemini took too long – try again (a closer, clearer photo helps).'); lastErr = 'Network problem reaching Gemini.'; await ST.sleep(800); continue; }
+    clearTimeout(tm);
     if (res.ok) {
       const d = await res.json(); const c = (d.candidates && d.candidates[0]) || {}; const ps = (c.content && c.content.parts) || [];
       const txt = ps.filter(p => !p.thought).map(p => p.text || '').join('').trim();
@@ -63,6 +67,7 @@ ST.gemini = async (system, parts, { temp = 0.2, search = false } = {}) => {
       return out;
     }
     let m = ''; try { m = (await res.json()).error.message; } catch (e) {}
+    if (res.status === 400 && /thinking/i.test(m) && !NO_THINK_CFG) { NO_THINK_CFG = true; tried.delete(model); continue; }
     if ((res.status === 400 && /api key/i.test(m)) || res.status === 401 || res.status === 403) throw new Error('Gemini rejected the key: ' + (m || res.status));
     if (search && res.status === 400 && /tool|search|ground/i.test(m)) throw new Error('SEARCHOFF');
     lastErr = res.status === 429 ? "Gemini's free limit was hit. Wait a minute and try again." : res.status >= 500 ? 'Gemini is very busy right now.' : 'Gemini error ' + res.status + (m ? ': ' + m : '');

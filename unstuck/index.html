@@ -65,6 +65,7 @@ const sys = () => D.who === 'harry'
 /* ---------- screens ---------- */
 function show(t) { tab = t; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => { if (b.dataset.tab === 'home' && tab === 'home') Q = null; show(b.dataset.tab); });
+let busyT0 = 0; setInterval(() => { if (!busy) { busyT0 = 0; return; } if (!busyT0) busyT0 = Date.now(); const s = Math.round((Date.now() - busyT0) / 1000); document.querySelectorAll('.busy span:last-child, .row b').forEach(el => { if (el.textContent.startsWith(busy)) el.textContent = busy + (s > 3 ? ` ${s}s` : ''); }); }, 1000);
 function render() { $('#hdr').textContent = PEOPLE[D.who].name; ({ home: Q ? renderQ : renderHome, log: renderLog, settings: renderSettings })[tab](); math($('#main')); }
 function renderHome() {
   $('#main').innerHTML = `<div class="who">${Object.entries(PEOPLE).map(([k, p]) => `<button data-who="${k}" class="${D.who === k ? 'on' : ''}">${p.name}<small>${p.sub}</small></button>`).join('')}</div>
@@ -82,7 +83,7 @@ function renderHome() {
 /* ---------- I'm stuck ---------- */
 async function start(file, typed) {
   let img = null;
-  if (file) { try { const im = await ST.loadImg(file); const s = ST.shrink(im, 1600, .88); img = { url: s.url, b64: s.b64, canvas: s.canvas }; } catch (e) { toast(e.message); return; } }
+  if (file) { try { const im = await ST.loadImg(file); const s = ST.shrink(im, 1280, .85); img = { url: s.url, b64: s.b64, canvas: s.canvas }; } catch (e) { toast(e.message); return; } }
   Q = { id: 'q' + Date.now().toString(36), who: D.who, mode, date: new Date().toISOString(), img, typed, r: null, open: 0, unlocked: D.who === 'james', chat: [], marks: null, tries: [], feats: [], sel: -1 };
   busy = mode === 'check' ? 'Marking…' : 'Reading the question…'; show('home'); render();
   try { mode === 'check' ? await mark() : await solve(); logIt(); } catch (e) { toast(ST.errMsg(e)); Q = null; }
@@ -92,7 +93,7 @@ async function solve() {
   const parts = Q.img ? [ST.imgPart(Q.img.b64)] : [];
   const r = await ST.gemini(sys(), parts.concat({ text: `${Q.typed ? 'Problem: ' + Q.typed : 'The photo shows the problem (possibly several – if so, use the one that is circled/marked, or the first unanswered one).'}
 Solve it. Give: "subject", "topic" (e.g. "Quadratics – factorising"), "question" (the question as you read it, with LaTeX), "steps": array of 2–7 steps, each {"hint": a nudge that helps without giving the step away, "work": the working for this step (LaTeX), "why": one line on why this step}, "answer" (final answer with units, LaTeX), "check" (a quick way to check the answer), "exam_tip" (one exam technique tip: marks, common mistakes, what to show), "confidence" ("high"/"medium"/"low"), "features" (up to 4 {"label":"1–3 words","note":"what this bit of the question tells you","box_2d":[ymin,xmin,ymax,xmax] 0–1000} for key information in the photo; [] if typed).
-JSON: {...}` }), { temp: .1 });
+JSON: {...}` }), { temp: .1, think: 'medium' });
   Q.r = r; Q.feats = (r.features || []).filter(f => Array.isArray(f.box_2d) && f.label);
   verify();
 }
@@ -170,7 +171,7 @@ async function mark() {
   const parts = Q.img ? [ST.imgPart(Q.img.b64)] : [];
   const r = await ST.gemini(sys(), parts.concat({ text: `${Q.typed ? 'Question and working: ' + Q.typed : 'The photo shows a question and the student\'s working.'}
 Mark it like a ${D.board} GCSE examiner. Give: "subject", "topic", "question" (as read, LaTeX), "marks" (awarded), "out_of" (best estimate of marks available), "lines": array of {"verdict":"correct"|"error"|"missing","note":"short comment","box_2d":[ymin,xmin,ymax,xmax] 0–1000} for each line/step of the working (and where a missing step should be), "first_error" ("" or what went wrong first, WITHOUT giving the corrected answer), "fix_hint" (a hint to fix it), "praise" (one specific thing done well), "answer" (the correct final answer, LaTeX – shown only if unlocked), "exam_tip".
-JSON: {...}` }), { temp: .1 });
+JSON: {...}` }), { temp: .1, think: 'medium' });
   Q.r = r; Q.marks = { lines: (r.lines || []).filter(l => Array.isArray(l.box_2d)) };
 }
 function renderMarks(h) {
@@ -187,7 +188,7 @@ function renderMarks(h) {
   if ($('#bRemark')) $('#bRemark').onclick = () => $('#inWork').click();
 }
 async function remark(file) {
-  try { const im = await ST.loadImg(file); const s = ST.shrink(im, 1600, .88); Q.img = { url: s.url, b64: s.b64, canvas: s.canvas }; Q.sel = -1; } catch (e) { toast(e.message); return; }
+  try { const im = await ST.loadImg(file); const s = ST.shrink(im, 1280, .85); Q.img = { url: s.url, b64: s.b64, canvas: s.canvas }; Q.sel = -1; } catch (e) { toast(e.message); return; }
   busy = 'Re-marking…'; render(); try { await mark(); Q.remarks = (Q.remarks || 0) + 1; logIt(); } catch (e) { toast(ST.errMsg(e)); } busy = ''; render();
 }
 
