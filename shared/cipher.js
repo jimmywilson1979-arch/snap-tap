@@ -18,7 +18,7 @@
     }
     return out;
   }
-  function solve(words, known = {}, { maxNodes = 150000, keep = 5 } = {}) {
+  function solve(words, known = {}, { maxNodes = 200000, keep = 40, banned = [], window = 7 } = {}) {
     const codes = [], seen = new Set();
     words.forEach(c => { const k = c.join(','); if (c.length && !seen.has(k)) { seen.add(k); codes.push(c); } });
     let tops = [], nodes = 0; const bound = () => tops.length < keep ? Infinity : tops[tops.length - 1].cost;
@@ -36,12 +36,16 @@
         added.forEach(n => { used.delete(key[n]); delete key[n]; });
       }
     }
-    go({ ...key0 }, new Set(Object.values(key0)), codes, 0, []);
+    go({ ...key0 }, new Set([...Object.values(key0), ...banned.map(b => String(b).toLowerCase())]), codes, 0, []);
     if (!tops.length) return null; const best = tops[0];
-    const close = tops.filter(t => t.cost <= best.cost + 4);
+    const close = tops.filter(t => t.cost <= best.cost + window);
     const nums = [...new Set(words.flat())];
     const sure = {}; nums.forEach(n => { sure[n] = close.every(t => t.key[n] === best.key[n]); });
-    const options = close.map(t => ({ plain: words.map(c => c.map(n => t.key[n] || '?').join('')), key: t.key }));
+    const options = close.map(t => ({ plain: words.map(c => c.map(n => t.key[n] || '?').join('')), key: t.key, w: Math.exp(best.cost - t.cost) }));
+    // best letter to guess next: the one that splits the likely answers most evenly (likelier answers count more)
+    const tot = options.reduce((a, o) => a + o.w, 0), letters = {};
+    options.forEach(o => new Set(Object.values(o.key)).forEach(L => { letters[L] = (letters[L] || 0) + o.w; }));
+    const guesses = Object.entries(letters).map(([L, w]) => ({ L, p: w / tot })).filter(g => g.p < 0.999).sort((a, b) => b.p * (1 - b.p) - a.p * (1 - a.p) || b.p - a.p);
     const plain = words.map(c => c.map(n => best.key[n] || '?').join(''));
     // other words that would also fit each word if its "own" numbers changed
     const alts = words.map(c => {
@@ -50,7 +54,7 @@
       const me = c.map(n => best.key[n]).join('');
       return fits(c, key, used, 40).filter(w => w !== me && RANK.get(w) < 20000).slice(0, 5);
     });
-    return { key: best.key, plain, options, sure, order: best.order.map(i => words.findIndex(c => c.join(',') === codes[i].join(','))), alts, nodes, complete: nodes <= maxNodes };
+    return { key: best.key, plain, options, sure, guesses, order: best.order.map(i => words.findIndex(c => c.join(',') === codes[i].join(','))), alts, nodes, complete: nodes <= maxNodes };
   }
   const api = { load, index, solve, fits, pat, rank: w => RANK && RANK.get(w), ready: () => !!WORDS };
   if (typeof module !== 'undefined') module.exports = api; else root.Cipher = api;

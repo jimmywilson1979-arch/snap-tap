@@ -331,7 +331,7 @@ const CY = {
     try { await Cipher.load('../shared/words.txt'); } catch (e) { toast('Could not load the word list – check your signal.'); }
     CY.run(); return true;
   },
-  run() { const y = Q.cy; y.res = Cipher.ready() ? Cipher.solve(y.words, y.known) : null; y.step = 0; y.last = y.hint = null; },
+  run() { const y = Q.cy; y.res = Cipher.ready() ? Cipher.solve(y.words, y.known, { banned: [...(y.bad || '')] }) : null; y.step = 0; y.last = y.hint = null; },
   name: i => (Q.cy.layout === 'rows' ? 'row ' : 'word ') + (i + 1),
   nextWord() { const y = Q.cy, o = y.res.order; for (const i of o) if (y.words[i].some(n => !y.shown.has(n))) return i; return -1; },
   pattern(i) { const y = Q.cy; return y.words[i].map(n => y.shown.has(n) ? y.res.key[n].toUpperCase() : '?').join(''); },
@@ -346,11 +346,13 @@ const CY = {
     if (left && !all) h += `<div class="btns"><button class="btn ghost" id="cyHint">💡 Where to look</button><button class="btn ghost" id="cyLet">🔤 Reveal a letter</button></div><button class="btn full" style="margin-top:8px" id="cyWord">➡️ Next word</button>`;
     else h += `<div class="ans">✅ ${esc(r.plain.join(' ').toUpperCase())}</div>`;
     const sureL = nums.filter(n => r.sure[n] && !y.shown.has(n) && !all).map(n => r.key[n].toUpperCase()), unsure = nums.filter(n => !r.sure[n]);
-    if (y.safe) h += `<p class="small" style="margin:10px 0 4px">${sureL.length ? `🎯 <b>Safe guesses</b> (same in every likely answer): ${sureL.join(', ')}<br>` : ''}${unsure.length ? `🤔 <b>Not certain:</b> number${unsure.length > 1 ? 's' : ''} ${unsure.join(', ')} – more than one letter could fit` : '✅ Only one answer fits – every letter is certain.'}</p>`;
+    const g = (r.guesses || []).filter(x => !nums.some(n => (y.shown.has(n) || all) && r.key[n] === x.L))[0];
+    if (y.safe) h += `<p class="small" style="margin:10px 0 4px">${sureL.length ? `🎯 <b>Safe guesses</b> (same in every likely answer): ${sureL.join(', ')}<br>` : ''}${g && !sureL.length ? `🎲 <b>Best letter to guess next:</b> ${g.L.toUpperCase()} – it's in about ${Math.round(g.p * 100)}% of the likely answers, so either way it narrows things down a lot.<br>` : ''}${unsure.length ? `🤔 <b>Not certain:</b> number${unsure.length > 1 ? 's' : ''} ${unsure.join(', ')} – more than one letter could fit` : '✅ Only one answer fits – every letter is certain.'}</p>`;
     else if (left && !all) h += `<button class="btn ghost full" style="margin-top:8px" id="cySafe">🎯 Which letters are safe to guess?</button>`;
     if (Q.unlocked && left && !all) h += `<button class="btn ghost full" style="margin-top:6px" id="cyAll">Show the whole answer</button>`;
     if ((all || !left) && r.options.length > 1) h += `<p class="small" style="margin:8px 0 0"><b>Other answers that also fit:</b><br>${r.options.slice(1).map(o => esc(o.plain.join(' ').toUpperCase())).join('<br>')}</p>`;
-    return h + CY.keyHTML(nums, letter) + `<p class="small muted" style="margin:8px 0 0">The game told you a letter, or one's wrong? Tap its number in the key to set it and I'll re-crack the rest.</p></div>`;
+    return h + CY.keyHTML(nums, letter) + `<p class="small muted" style="margin:8px 0 0">The game told you a letter, or one's wrong? Tap its number in the key to set it and I'll re-crack the rest.</p>
+      <div class="row" style="margin-top:8px"><input id="cyBad" placeholder="Letters the game said aren't in it, e.g. EW" value="${esc((y.bad || '').toUpperCase())}" style="text-transform:uppercase"><button class="btn ghost" id="cyBadGo" style="min-width:76px">Update</button></div></div>`;
   },
   keyHTML(nums, letter) { const y = Q.cy, r = y.res; return `<div class="key">${nums.map(n => `<div data-cy="${n}" class="${y.known[n] ? 'k' : r && !r.sure[n] ? 'u' : ''}">${letter(n) || '?'}<small>${n}</small></div>`).join('')}</div>`; },
   bind() {
@@ -364,6 +366,8 @@ const CY = {
       nums.forEach(n => y.shown.add(n)); const alts = (r.alts[i] || []).map(a => a.toUpperCase());
       y.last = { nums, say: `${CY.name(i)[0].toUpperCase() + CY.name(i).slice(1)} = ${W}. ${/[A-Z]/.test(pat) ? `With ${pat} already known, ` : ''}${alts.length ? `it's the most likely word that fits with everything else (also possible: ${alts.join(', ')}).` : `it's the only common word that fits with everything else.`}` };
       y.hint = null; Q.hints = (Q.hints || 0) + 1; logIt(); render(); };
+    if (b('#cyBadGo')) b('#cyBadGo').onclick = () => { y.bad = [...new Set(($('#cyBad').value.toLowerCase().match(/[a-z]/g) || []))].filter(L => !Object.values(y.known).includes(L)).join('');
+      const keep = new Set([...y.shown].filter(x => y.res && y.res.sure[x])); CY.run(); y.shown = new Set([...keep, ...Object.keys(y.known).map(Number)]); y.safe = true; render(); };
     if (b('#cySafe')) b('#cySafe').onclick = () => { y.safe = true; render(); };
     if (b('#cyAll')) b('#cyAll').onclick = () => { y.all = true; Q.usedAnswer = true; logIt(); render(); };
     document.querySelectorAll('[data-cy]').forEach(el => el.onclick = () => { const n = +el.dataset.cy;
