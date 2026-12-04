@@ -67,8 +67,25 @@
       const me = c.map(n => best.key[n]).join('');
       return fits(c, key, used, 40).filter(w => w !== me && RANK.get(w) < 20000).slice(0, 5);
     });
-    return { key: best.key, plain, options, sure, guesses, order: best.order.map(i => words.findIndex(c => c.join(',') === codes[i].join(','))), alts, nodes, complete: nodes <= maxNodes };
+    return { cost: best.cost, key: best.key, plain, options, sure, guesses, order: best.order.map(i => words.findIndex(c => c.join(',') === codes[i].join(','))), alts, nodes, complete: nodes <= maxNodes };
   }
-  const api = { load, index, solve, fromText, fits, pat, rank: w => RANK && RANK.get(w), ready: () => !!WORDS };
+  // if nothing fits (usually one misread word), crack everything else and flag that word
+  function solveLoose(words, known = {}, opts = {}) {
+    const r = solve(words, known, opts); if (r || words.length < 3) return r;
+    let best = null;
+    words.forEach((w, i) => { if (best && best.cost < 0) return; const rest = words.filter((_, j) => j !== i), t = solve(rest, known, Object.assign({}, opts, { maxNodes: 40000 }));
+      if (t && (!best || t.cost < best.cost)) best = Object.assign(t, { skip: i }); });
+    if (!best) return null;
+    if (best.cost / Math.max(1, words.length - 1) > 7.1) return null; // only junk words fit – it's a bad reading, not a real answer
+    // a genuine misread leaves the flagged word one letter away from a real word (e.g. "?RI?" -> GRIP)
+    const odd = words[best.skip].map(n => best.key[n] || '?').join(''), unknown = (odd.match(/\?/g) || []).length;
+    if (unknown > 2 || !WORDS.slice(0, 20000).some(w => w.length === odd.length && [...w].filter((ch, k) => odd[k] !== '?' && odd[k] !== ch).length <= 1)) return null;
+    const i = best.skip, ins = a => { const b = a.slice(); b.splice(i, 0, null); return b; };
+    best.plain = words.map(c => c.map(n => best.key[n] || '?').join('')); best.alts = ins(best.alts); best.order = best.order.map(k => k >= i ? k + 1 : k).concat(i);
+    best.options = best.options.map(o => Object.assign(o, { plain: words.map(c => c.map(n => o.key[n] || '?').join('')) }));
+    words[i].forEach(n => { if (!(n in best.key)) best.sure[n] = false; });
+    return best;
+  }
+  const api = { load, index, solve, solveLoose, fromText, fits, pat, rank: w => RANK && RANK.get(w), ready: () => !!WORDS };
   if (typeof module !== 'undefined') module.exports = api; else root.Cipher = api;
 })(this);

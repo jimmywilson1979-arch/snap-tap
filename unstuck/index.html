@@ -60,7 +60,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/contrib/auto-render.min.js"></script>
 <script src="../shared/st.js"></script>
-<script src="../shared/cipher.js"></script>
+<script src="../shared/cipher.js?v=5"></script>
 <script>
 {
 const {$, esc, toast} = ST;
@@ -121,7 +121,7 @@ async function start(file, typed) {
   Q = { id: 'q' + Date.now().toString(36), who: D.who, mode, date: new Date().toISOString(), img, typed, r: null, open: 0, unlocked: D.who !== 'harry', chat: [], marks: null, tries: [], feats: [], sel: -1 };
   busy = mode === 'check' ? 'Marking…' : 'Reading the question…'; show('home'); render();
   try { mode === 'check' ? await mark() : await solve(); logIt();
-    if (Q && Q.mode === 'stuck' && !Q.sd && !Q.cy && Q.r && Q.r.confidence !== 'high') { busy = 'Thinking harder…'; render(); try { await deep(); logIt(); } catch (e) { toast('Deeper check failed: ' + ST.errMsg(e)); } }
+    if (Q && Q.mode === 'stuck' && !Q.sd && !Q.cy && Q.r && (Q.r.confidence !== 'high' || Q.cyFail)) { busy = 'Thinking harder…'; render(); try { await deep(); logIt(); } catch (e) { toast('Deeper check failed: ' + ST.errMsg(e)); } }
   } catch (e) { toast(ST.errMsg(e)); Q = null; }
   busy = ''; render();
 }
@@ -170,7 +170,7 @@ function renderQ() {
   if (q.sel >= 0 && q.feats[q.sel]) h += `<div class="card" style="border-color:var(--accent)"><b>${esc(q.feats[q.sel].label)}</b><div>${M(q.feats[q.sel].note)}</div></div>`;
   h += `<div class="card"><div class="small muted">${esc(r.subject)} · ${esc(r.topic)}</div><div style="margin-top:6px">${M(r.question)}</div>
     ${r.plain ? `<div style="margin-top:10px;background:var(--card2);border-radius:10px;padding:10px"><b>🗣️ In plain English:</b> ${M(r.plain)}${r.given || r.find ? `<div class="small" style="margin-top:6px">${r.given ? `<b>You know:</b> ${M(r.given)}<br>` : ''}${r.find ? `<b>You need:</b> ${M(r.find)}` : ''}</div>` : ''}</div>` : ''}
-    ${r.confidence === 'low' && !q.sd && !q.cy ? '<div style="margin-top:8px"><span class="chip warn">⚠ Not fully sure of this one – ' + (GEN() ? 'double-check it' : 'check with your tutor') + '</span></div>' : ''}</div>`;
+    ${q.cyFail ? '<div style="margin-top:8px"><span class="chip warn">⚠ I couldn\'t read the code clearly enough to crack it</span><div class="small muted" style="margin-top:4px">Try a closer, straighter photo – or type the code into the box on the Snap screen.</div></div>' : ''}${r.confidence === 'low' && !q.sd && !q.cy && !q.cyFail ? '<div style="margin-top:8px"><span class="chip warn">⚠ Not fully sure of this one – ' + (GEN() ? 'double-check it' : 'check with your tutor') + '</span></div>' : ''}</div>`;
   if (q.sd) h += sdHTML();
   else if (q.cy) h += CY.html();
   else if ((q.who === 'harry' && !q.unlocked) || q.hintMode) {
@@ -323,23 +323,32 @@ function bindSD() {
 
 /* ---------- Letter codes: Gemini reads the numbers, the app cracks them with an English word list ---------- */
 const CY = {
-  async setup(r) {
-    let c = r && r.cipher;
-    // Gemini spotted a code but didn't copy it out – ask once more, just for the coded text
-    if ((!c || (!Array.isArray(c.words) && !c.text)) && /crypt|cipher|cypher|substitution|code ?break|secret code/i.test(`${r && r.subject} ${r && r.topic}`) && (Q.img || Q.typed)) {
-      busy = 'Copying out the code…'; render();
-      try { c = await ST.gemini('You copy coded puzzles out exactly. Never decode them.', (Q.img ? [ST.imgPart(Q.img.b64)] : []).concat({ text: `${Q.typed ? 'Coded text: ' + Q.typed : 'The photo shows a coded puzzle.'}\nCopy the code out EXACTLY. JSON: {"layout":"rows" if each row is its own word else "text","words":[[numbers of each word]] only if it is written in numbers,"text":"the coded text exactly – every letter and apostrophe, words separated by spaces" only if written in letters or symbols,"known":{"coded number or letter":"plain letter"} for letters already revealed}` }), { temp: 0, think: 'medium' }); } catch (e) { c = null; }
-    }
-    if (!c) return false;
-    let words = Array.isArray(c.words) ? c.words.map(w => (Array.isArray(w) ? w : String(w).split(/[\s,]+/)).map(n => parseInt(n, 10)).filter(n => !isNaN(n))).filter(w => w.length) : [];
-    const letters = !words.length && !!c.text; if (letters) words = Cipher.fromText(c.text);
-    if (words.length < 1 || words.flat().filter(Boolean).length < 3) return false;
-    const known = {}; Object.entries(c.known || {}).forEach(([n, L]) => { if (!/^[a-z]$/i.test(L)) return; const k = /^\d+$/.test(n) ? +n : /^[a-z]$/i.test(n) ? n.toUpperCase().charCodeAt(0) - 64 : null; if (k) known[k] = L.toLowerCase(); });
-    Q.cy = { words, known, letters, layout: c.layout === 'rows' ? 'rows' : 'text', shown: new Set([0, ...Object.keys(known).map(Number)]), step: 0, last: null, hint: null, all: false };
-    try { await Cipher.load('../shared/words.txt'); } catch (e) { toast('Could not load the word list – check your signal.'); }
-    CY.run(); return true;
+  async copy() { // ask Gemini only to copy the code out exactly (no decoding)
+    busy = 'Copying out the code…'; render();
+    try { return await ST.gemini('You copy coded puzzles out exactly, character by character. Never decode them.', (Q.img ? [ST.imgPart(Q.img.b64)] : []).concat({ text: `${Q.typed ? 'Coded text: ' + Q.typed : 'The photo shows a coded puzzle.'}\nCopy the code out EXACTLY. JSON: {"layout":"rows" if each row is its own word else "text","words":[[numbers of each word]] only if the code is written in numbers,"text":"the coded text exactly – every letter and apostrophe, words separated by spaces" only if written in letters or symbols,"known":{"coded number or letter":"plain letter"} for letters already revealed}` }), { temp: 0, think: 'medium' }); } catch (e) { return null; }
   },
-  run() { const y = Q.cy; y.res = Cipher.ready() ? Cipher.solve(y.words, y.known, { banned: [...(y.bad || '')] }) : null; y.step = 0; y.last = y.hint = null; },
+  parse(c) {
+    if (!c) return null;
+    let words = [], letters = false;
+    if (c.text && /[a-z]/i.test(c.text)) { words = Cipher.fromText(c.text); letters = true; }
+    else if (Array.isArray(c.words)) words = c.words.map(w => (Array.isArray(w) ? w : String(w).split(/[\s,]+/)).map(n => parseInt(n, 10)).filter(n => !isNaN(n))).filter(w => w.length);
+    if (words.length < 1 || words.flat().filter(Boolean).length < 3) return null;
+    const known = {}; Object.entries(c.known || {}).forEach(([n, L]) => { if (!/^[a-z]$/i.test(L)) return; const k = /^\d+$/.test(n) ? +n : /^[a-z]$/i.test(n) ? n.toUpperCase().charCodeAt(0) - 64 : null; if (k) known[k] = L.toLowerCase(); });
+    return { words, known, letters, layout: c.layout === 'rows' ? 'rows' : 'text' };
+  },
+  async setup(r) {
+    const looks = /crypt|cipher|cypher|substitution|code ?break|secret code/i.test(`${r && r.subject} ${r && r.topic}`);
+    let p = CY.parse(r && r.cipher), copied = false;
+    if (!p && !looks) return false;
+    if (!p && (Q.img || Q.typed)) { p = CY.parse(await CY.copy()); copied = true; }
+    if (!p) return false;
+    try { await Cipher.load('../shared/words.txt?v=5'); } catch (e) { toast('Could not load the word list – check your signal.'); return false; }
+    const make = p => { Q.cy = Object.assign(p, { shown: new Set([0, ...Object.keys(p.known).map(Number)]), step: 0, last: null, hint: null, all: false }); CY.run(); return Q.cy.res; };
+    if (make(p)) return true;
+    if (!copied && (Q.img || Q.typed)) { const p2 = CY.parse(await CY.copy()); if (p2 && make(p2)) return true; }
+    Q.cy = null; Q.cyFail = true; return false; // couldn't crack it – fall back to the normal workings (and the deeper pass)
+  },
+  run() { const y = Q.cy; y.res = Cipher.ready() ? Cipher.solveLoose(y.words, y.known, { banned: [...(y.bad || '')] }) : null; y.step = 0; y.last = y.hint = null; },
   name: i => (Q.cy.layout === 'rows' ? 'row ' : 'word ') + (i + 1),
   lab: n => Q.cy.letters ? String.fromCharCode(64 + n) : n,
   nextWord() { const y = Q.cy, o = y.res.order; for (const i of o) if (y.words[i].some(n => !y.shown.has(n))) return i; return -1; },
@@ -350,6 +359,7 @@ const CY = {
     let h = `<div class="card"><h2>Crack the code</h2><div class="cy ${y.layout}">${y.words.map((w, i) => `<div class="cw">${w.map(n => n === 0 ? `<div class="ct ap">'</div>` : `<div class="ct ${letter(n) ? (y.last && y.last.nums.includes(n) ? 'L' : '') : 'n'}">${letter(n) || '&nbsp;'}<small>${n === 0 ? '&nbsp;' : CY.lab(n)}</small></div>`).join('')}</div>`).join('')}</div>`;
     if (!r) return h + `<p><span class="chip warn">⚠ No English words fit</span> I may have misread a number – tap a number in the key to set a letter you know, or snap it again.</p>` + CY.keyHTML(nums, letter) + '</div>';
     const left = nums.filter(n => !y.shown.has(n)).length;
+    if (r.skip != null) h += `<p class="small" style="margin:6px 0"><span class="chip warn">⚠ ${esc(CY.name(r.skip))} doesn't fit</span> I've probably misread a letter in it – the rest still works. Check it against your puzzle.</p>`;
     if (y.last) h += `<p style="margin:6px 0">✅ ${esc(y.last.say)}</p>`;
     if (y.hint) h += `<p style="margin:6px 0">💡 ${esc(y.hint)}</p>`;
     if (left && !all) h += `<div class="btns"><button class="btn ghost" id="cyHint">💡 Where to look</button><button class="btn ghost" id="cyLet">🔤 Reveal a letter</button></div><button class="btn full" style="margin-top:8px" id="cyWord">➡️ Next word</button>`;
