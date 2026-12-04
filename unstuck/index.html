@@ -35,6 +35,11 @@
 .sd div{display:flex;align-items:center;justify-content:center;font:600 19px system-ui;border-right:1px solid var(--line);border-bottom:1px solid var(--line);cursor:pointer;color:var(--ink)}
 .sd .br{border-right:2px solid var(--ink)}.sd .bb{border-bottom:2px solid var(--ink)}
 .sd .p{color:var(--accent)}.sd .x{color:var(--muted);font-weight:400}.sd .h{background:#24405a}.sd .L{background:#2f5a3e;color:#fff}
+.cy{display:flex;flex-direction:column;align-items:center;gap:6px;margin:10px 0}.cy.text{flex-direction:row;flex-wrap:wrap;justify-content:center;gap:10px}
+.cw{display:flex;gap:3px}.ct{width:34px;height:42px;border-radius:6px;background:#e9c95a;color:#1b1300;display:flex;flex-direction:column;align-items:center;justify-content:center;font:800 18px system-ui;line-height:1}
+.ct small{font:600 10px system-ui;opacity:.7;margin-top:2px}.ct.n{background:var(--card2);color:var(--muted)}.ct.L{background:var(--accent);color:var(--accent-ink)}
+.key{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:5px;margin-top:8px}.key div{background:var(--card2);border:1px solid var(--line);border-radius:8px;text-align:center;padding:4px 0;font:700 16px system-ui;cursor:pointer}
+.key div small{display:block;font:500 11px system-ui;color:var(--muted)}.key .u{border-color:#8a6a1a}.key .k{border-color:var(--accent)}
 .seg button{border:1px solid var(--line);background:var(--card2);color:var(--ink);border-radius:10px;min-height:46px;font:600 15px system-ui;cursor:pointer}
 .seg button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 </style>
@@ -45,6 +50,7 @@
 <nav>
   <button data-tab="home" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Snap</button>
   <button data-tab="log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-6"/></svg>Progress</button>
+  <button data-tab="brain"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a3 3 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/></svg>Brain</button>
   <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
 </nav>
 <input type="file" id="inCam" accept="image/*" capture="environment" class="hide">
@@ -53,6 +59,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/contrib/auto-render.min.js"></script>
 <script src="../shared/st.js"></script>
+<script src="../shared/cipher.js"></script>
 <script>
 {
 const {$, esc, toast} = ST;
@@ -90,7 +97,7 @@ const sys = () => GEN()
 function show(t) { tab = t; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => { if (b.dataset.tab === 'home' && tab === 'home') Q = null; show(b.dataset.tab); });
 let busyT0 = 0; setInterval(() => { if (!busy) { busyT0 = 0; return; } if (!busyT0) busyT0 = Date.now(); const s = Math.round((Date.now() - busyT0) / 1000); document.querySelectorAll('.busy span:last-child, .row b').forEach(el => { if (el.textContent.startsWith(busy)) el.textContent = busy + (s > 3 ? ` ${s}s` : ''); }); }, 1000);
-function render() { $('#hdr').textContent = PEOPLE[D.who].name; ({ home: Q ? renderQ : renderHome, log: renderLog, settings: renderSettings })[tab](); math($('#main')); }
+function render() { $('#hdr').textContent = PEOPLE[D.who].name; ({ home: Q ? renderQ : renderHome, log: renderLog, brain: renderBrain, settings: renderSettings })[tab](); math($('#main')); }
 function renderHome() {
   $('#main').innerHTML = `<div class="who">${Object.entries(PEOPLE).map(([k, p]) => `<button data-who="${k}" class="${D.who === k ? 'on' : ''}">${p.name}<small>${p.sub}</small></button>`).join('')}</div>
     <div class="card"><div class="seg"><button data-m="stuck" class="${mode === 'stuck' ? 'on' : ''}">🧩 I'm stuck</button><button data-m="check" class="${mode === 'check' ? 'on' : ''}">✍️ ${GEN() ? 'Check my working' : 'Mark my work'}</button></div>
@@ -106,25 +113,26 @@ function renderHome() {
 
 /* ---------- I'm stuck ---------- */
 const MUST = `You MUST actually solve it completely and give the concrete final answer (the actual number, words, decoded message, move, value…) – never just describe the method, the kind of rule, or what "would" be done. Work out exactly what kind of problem or puzzle it is and its rules, then solve it. Every step must show a real deduction with the real values from THIS problem. If you genuinely can't be sure, still give your best concrete answer and set confidence to "low".`;
-const FIELDS = () => `"subject", "topic" (e.g. "Quadratics – factorising"), "question" (the question as you read it), "plain" (what the question is really asking, in plain everyday words${GEN() ? '' : ' a 15-year-old would use'} – 1 or 2 short sentences, no jargon), "given" (what information you're given, short), "find" (what you need to work out, short), "steps": array of 2–7 steps, each {"hint": a nudge that helps without giving the step away, "work": the working for this step (LaTeX), "why": one line on why this step}, "answer" (final answer with units, LaTeX), "check" (a quick way to check the answer), "learn" (teach the method: 2–4 short sentences on the general technique behind this, how to spot when to use it and how to do similar ones yourself), "exam_tip" (${GEN() ? 'one practical tip: a rule of thumb, a common mistake or what to watch out for in real life' : 'one exam technique tip: marks, common mistakes, what to show'}), "confidence" ("high"/"medium"/"low"), "sudoku" (ONLY if the problem is a Sudoku: the grid as exactly 81 characters, row by row from the top-left, a digit for every filled square and 0 for every blank – read every row very carefully; otherwise ""), "features" (up to 4 {"label":"1–3 words","note":"what this bit of the question tells you","box_2d":[ymin,xmin,ymax,xmax] 0–1000} for key information in the photo; [] if typed)`;
+const FIELDS = () => `"subject", "topic" (e.g. "Quadratics – factorising"), "question" (the question as you read it), "plain" (what the question is really asking, in plain everyday words${GEN() ? '' : ' a 15-year-old would use'} – 1 or 2 short sentences, no jargon), "given" (what information you're given, short), "find" (what you need to work out, short), "steps": array of 2–7 steps, each {"hint": a nudge that helps without giving the step away, "work": the working for this step (LaTeX), "why": one line on why this step}, "answer" (final answer with units, LaTeX), "check" (a quick way to check the answer), "learn" (teach the method: 2–4 short sentences on the general technique behind this, how to spot when to use it and how to do similar ones yourself), "exam_tip" (${GEN() ? 'one practical tip: a rule of thumb, a common mistake or what to watch out for in real life' : 'one exam technique tip: marks, common mistakes, what to show'}), "confidence" ("high"/"medium"/"low"), "cipher" (ONLY if it is a code where numbers or symbols stand for letters – a cryptogram, number cipher, letter-swap code, CYPHR-style puzzle: {"layout":"rows" if each row/line is its own word (e.g. a pyramid) else "text","words":[[the numbers of each word in reading order]],"known":{"number":"LETTER" for any letters already revealed}}. If it uses letters or symbols instead of numbers, number each different symbol 1, 2, 3… consistently. Otherwise null), "sudoku" (ONLY if the problem is a Sudoku: the grid as exactly 81 characters, row by row from the top-left, a digit for every filled square and 0 for every blank – read every row very carefully; otherwise ""), "used_lessons" (the ids of any notebook lessons you actually used, else []), "features" (up to 4 {"label":"1–3 words","note":"what this bit of the question tells you","box_2d":[ymin,xmin,ymax,xmax] 0–1000} for key information in the photo; [] if typed)`;
 async function start(file, typed) {
   let img = null;
   if (file) { try { const im = await ST.loadImg(file); const s = ST.shrink(im, 1280, .85); img = { url: s.url, b64: s.b64, canvas: s.canvas }; } catch (e) { toast(e.message); return; } }
   Q = { id: 'q' + Date.now().toString(36), who: D.who, mode, date: new Date().toISOString(), img, typed, r: null, open: 0, unlocked: D.who !== 'harry', chat: [], marks: null, tries: [], feats: [], sel: -1 };
   busy = mode === 'check' ? 'Marking…' : 'Reading the question…'; show('home'); render();
   try { mode === 'check' ? await mark() : await solve(); logIt();
-    if (Q && Q.mode === 'stuck' && !Q.sd && Q.r && Q.r.confidence !== 'high') { busy = 'Thinking harder…'; render(); try { await deep(); logIt(); } catch (e) { toast('Deeper check failed: ' + ST.errMsg(e)); } }
+    if (Q && Q.mode === 'stuck' && !Q.sd && !Q.cy && Q.r && Q.r.confidence !== 'high') { busy = 'Thinking harder…'; render(); try { await deep(); logIt(); } catch (e) { toast('Deeper check failed: ' + ST.errMsg(e)); } }
   } catch (e) { toast(ST.errMsg(e)); Q = null; }
   busy = ''; render();
 }
 async function solve() {
   const parts = Q.img ? [ST.imgPart(Q.img.b64)] : [];
   const r = await ST.gemini(sys(), parts.concat({ text: `${Q.typed ? 'Problem: ' + Q.typed : 'The photo shows the problem (possibly several – if so, use the one that is circled/marked, or the first unanswered one).'}
-Solve it. ${MUST}
+Solve it. ${MUST}${B.context(Q.typed)}
 Give: ${FIELDS()}.
 JSON: {...}` }), { temp: .1, think: 'medium' });
-  Q.r = r; Q.feats = (r.features || []).filter(f => Array.isArray(f.box_2d) && f.label);
+  Q.r = r; Q.feats = (r.features || []).filter(f => Array.isArray(f.box_2d) && f.label); B.used(r.used_lessons);
   const g = SD.parse(r.sudoku); if (g) { Q.sd = { g, cur: g.slice(), sol: SD.solve(g), hint: null, last: null, all: false }; Q.feats = []; return; }
+  if (await CY.setup(r)) { Q.feats = []; return; }
   verify();
 }
 async function deep() {
@@ -132,13 +140,14 @@ async function deep() {
   const parts = Q.img ? [ST.imgPart(Q.img.b64)] : [];
   const ask = `${Q.typed ? 'Problem: ' + Q.typed : 'The photo shows the problem.'}
 A first attempt gave this answer, which may be wrong or too vague: ${JSON.stringify({ question: Q.r.question, answer: Q.r.answer })}.
-Solve the problem COMPLETELY yourself and get the concrete final answer. ${MUST} Check every deduction. Write and run Python code wherever it helps (e.g. brute-force a cipher or code, test a pattern, check the arithmetic). Finish with: the final answer, the key deductions in order, and how to spot and use this technique next time.`;
+Solve the problem COMPLETELY yourself and get the concrete final answer. ${MUST} Check every deduction. Write and run Python code wherever it helps (e.g. brute-force a cipher or code, test a pattern, check the arithmetic). Finish with: the final answer, the key deductions in order, and how to spot and use this technique next time.${B.context(Q.typed)}`;
   let txt;
   try { txt = await ST.gemini(sys(), parts.concat({ text: ask }), { temp: .2, think: 'high', code: true, raw: true, timeout: 180000 }); }
   catch (e) { if (e.message !== 'CODEOFF') throw e; txt = await ST.gemini(sys(), parts.concat({ text: ask }), { temp: .2, think: 'high', raw: true, timeout: 180000 }); }
   const r = await ST.gemini(sys(), [{ text: `Here is a full worked solution:\n${txt}\n\nRewrite it as JSON with these fields – keep its real answer and deductions, don't invent new ones, and use "features": []. Give: ${FIELDS()}.\nJSON: {...}` }], { temp: 0 });
-  Q.r = Object.assign({}, r, { features: Q.r.features }); Q.deep = true; Q.verified = null; Q.open = 0;
+  Q.r = Object.assign({}, r, { features: Q.r.features }); Q.deep = true; B.used(r.used_lessons); Q.verified = null; Q.open = 0;
   const g = SD.parse(r.sudoku); if (g) { Q.sd = { g, cur: g.slice(), sol: SD.solve(g), hint: null, last: null, all: false }; return; }
+  if (await CY.setup(r)) return;
   verify();
 }
 async function verify() {
@@ -160,8 +169,9 @@ function renderQ() {
   if (q.sel >= 0 && q.feats[q.sel]) h += `<div class="card" style="border-color:var(--accent)"><b>${esc(q.feats[q.sel].label)}</b><div>${M(q.feats[q.sel].note)}</div></div>`;
   h += `<div class="card"><div class="small muted">${esc(r.subject)} · ${esc(r.topic)}</div><div style="margin-top:6px">${M(r.question)}</div>
     ${r.plain ? `<div style="margin-top:10px;background:var(--card2);border-radius:10px;padding:10px"><b>🗣️ In plain English:</b> ${M(r.plain)}${r.given || r.find ? `<div class="small" style="margin-top:6px">${r.given ? `<b>You know:</b> ${M(r.given)}<br>` : ''}${r.find ? `<b>You need:</b> ${M(r.find)}` : ''}</div>` : ''}</div>` : ''}
-    ${r.confidence === 'low' ? '<div style="margin-top:8px"><span class="chip warn">⚠ Not fully sure of this one – ' + (GEN() ? 'double-check it' : 'check with your tutor') + '</span></div>' : ''}</div>`;
+    ${r.confidence === 'low' && !q.sd && !q.cy ? '<div style="margin-top:8px"><span class="chip warn">⚠ Not fully sure of this one – ' + (GEN() ? 'double-check it' : 'check with your tutor') + '</span></div>' : ''}</div>`;
   if (q.sd) h += sdHTML();
+  else if (q.cy) h += CY.html();
   else if ((q.who === 'harry' && !q.unlocked) || q.hintMode) {
     h += `<div class="card"><h2>Work it out</h2>${r.steps.map((s, i) => i < q.open ? `<div class="step open"><div class="h">💡 ${M(s.hint)}</div>${i < q.open - 1 || q.showWork ? `<div style="margin-top:6px">${M(s.work)}</div><div class="small muted">${M(s.why)}</div>` : ''}</div>` : '').join('')}
       <div class="reveal">${q.open < r.steps.length ? `<button class="btn" id="bHint">💡 ${q.open ? 'Next hint' : 'Give me a hint'}</button>` : ''}${q.open ? `<button class="btn ghost" id="bWork">👀 Show this step's working</button>` : ''}</div>
@@ -175,10 +185,11 @@ function renderQ() {
       ${r.check ? `<p class="small" style="margin:8px 0 0"><b>Check it:</b> ${M(r.check)}</p>` : ''}
       <div class="btns" style="margin-top:10px"><button class="btn ghost sm" id="bHints">🙈 Hide it – hints only</button><button class="btn ghost sm" id="bDeep">🔍 Not right? Think harder</button></div></div>`;
   }
+  h += B.feedbackHTML();
   if (r.learn) h += `<div class="card"><b>🎓 Learn it:</b> ${M(r.learn)}</div>`;
   if (r.exam_tip) h += `<div class="card"><b>${GEN() ? '💡 Handy tip' : '🎯 Exam tip'}:</b> ${M(r.exam_tip)}</div>`;
   if (q.deep) h += `<p class="small muted" style="margin:0 4px 10px">🔍 Solved on a second, deeper pass.</p>`;
-  h += chatHTML() + `<div class="btns">${q.sd ? '' : '<button class="btn ghost" id="bPrac">🔁 3 more like this</button>'}<button class="btn ghost" id="bNew">📷 Next question</button></div>${q.prac ? pracHTML() : ''}`;
+  h += chatHTML() + `<div class="btns">${q.sd || q.cy ? '' : '<button class="btn ghost" id="bPrac">🔁 3 more like this</button>'}<button class="btn ghost" id="bNew">📷 Next question</button></div>${q.prac ? pracHTML() : ''}`;
   $('#main').innerHTML = h; bindQ();
 }
 function chatHTML() { return `<div class="card chat"><h2>Ask about it</h2>${Q.chat.map(m => `<div class="${m.q ? 'q' : 'a'}">${M(m.q || m.a)}</div>`).join('')}<div class="row" style="margin-top:8px"><input id="ask" placeholder="${GEN() ? 'e.g. what if commission is 2%?' : 'e.g. why do we divide both sides?'}"><button class="btn" id="bAsk" style="min-width:64px">Ask</button></div></div>`; }
@@ -195,6 +206,8 @@ function bindQ() {
   if (b('#bAsk')) { const go = () => ask($('#ask').value.trim()); b('#bAsk').onclick = go; b('#ask').onkeydown = e => { if (e.key === 'Enter') go(); }; }
   if (b('#bPrac')) b('#bPrac').onclick = practice;
   if (q.sd) bindSD();
+  if (q.cy) CY.bind();
+  B.bindFeedback();
   if (b('#bHints')) b('#bHints').onclick = () => { q.hintMode = true; q.open = 0; render(); window.scrollTo(0, 0); };
   if (b('#bShowAns')) b('#bShowAns').onclick = () => { q.hintMode = false; q.usedAnswer = true; logIt(); render(); };
   if (b('#bDeep')) b('#bDeep').onclick = async () => { busy = 'Thinking harder…'; render(); try { await deep(); logIt(); } catch (e) { toast(ST.errMsg(e)); } busy = ''; render(); };
@@ -209,7 +222,7 @@ async function tryAnswer(a) {
 async function ask(text) {
   if (!text) return; Q.chat.push({ q: text }); busy = 'Thinking…'; render();
   const lock = (Q.who === 'harry' && !Q.unlocked) || Q.hintMode ? ' Do NOT reveal the final answer – guide him with questions and hints.' : '';
-  try { const r = await ST.gemini(sys(), [{ text: `We're working on: ${Q.r.question} (${Q.r.topic}).${Q.sd ? ` It is a Sudoku. Grid now (81 chars, 0 = blank): ${Q.sd.cur.join('')}. Full solution: ${(Q.sd.sol || []).join('')}. Rows/columns are numbered 1–9 from the top-left.` : ''} Steps so far: ${JSON.stringify(Q.r.steps.map(s => s.work))}. Chat so far: ${JSON.stringify(Q.chat.slice(0, -1))}. New question: "${text}". Answer in under 120 words.${lock} JSON: {"answer":""}` }], { temp: .3 });
+  try { const r = await ST.gemini(sys(), [{ text: `We're working on: ${Q.r.question} (${Q.r.topic}).${Q.sd ? ` It is a Sudoku. Grid now (81 chars, 0 = blank): ${Q.sd.cur.join('')}. Full solution: ${(Q.sd.sol || []).join('')}. Rows/columns are numbered 1–9 from the top-left.` : ''}${Q.cy && Q.cy.res ? ` It is a letter code. Most likely answer: ${Q.cy.res.plain.join(' ')}. Other possible answers: ${Q.cy.res.options.slice(1).map(o => o.plain.join(' ')).join(' | ')}.` : ''} Steps so far: ${JSON.stringify(Q.r.steps.map(s => s.work))}. Chat so far: ${JSON.stringify(Q.chat.slice(0, -1))}. New question: "${text}". Answer in under 120 words.${lock} JSON: {"answer":""}` }], { temp: .3 });
     Q.chat.push({ a: r.answer || '' }); } catch (e) { Q.chat.push({ a: ST.errMsg(e) }); }
   busy = ''; render();
 }
@@ -307,6 +320,134 @@ function bindSD() {
     s.g[i] = n; s.cur = s.g.slice(); s.sol = SD.solve(s.g); s.last = s.hint = null; s.all = false; render(); });
 }
 
+/* ---------- Letter codes: Gemini reads the numbers, the app cracks them with an English word list ---------- */
+const CY = {
+  async setup(r) {
+    const c = r && r.cipher; if (!c || !Array.isArray(c.words)) return false;
+    const words = c.words.map(w => (Array.isArray(w) ? w : []).map(n => parseInt(n, 10)).filter(n => !isNaN(n))).filter(w => w.length);
+    if (words.length < 1 || words.flat().length < 3) return false;
+    const known = {}; Object.entries(c.known || {}).forEach(([n, L]) => { if (/^[a-z]$/i.test(L)) known[+n] = L.toLowerCase(); });
+    Q.cy = { words, known, layout: c.layout === 'rows' ? 'rows' : 'text', shown: new Set(Object.keys(known).map(Number)), step: 0, last: null, hint: null, all: false };
+    try { await Cipher.load('../shared/words.txt'); } catch (e) { toast('Could not load the word list – check your signal.'); }
+    CY.run(); return true;
+  },
+  run() { const y = Q.cy; y.res = Cipher.ready() ? Cipher.solve(y.words, y.known) : null; y.step = 0; y.last = y.hint = null; },
+  name: i => (Q.cy.layout === 'rows' ? 'row ' : 'word ') + (i + 1),
+  nextWord() { const y = Q.cy, o = y.res.order; for (const i of o) if (y.words[i].some(n => !y.shown.has(n))) return i; return -1; },
+  pattern(i) { const y = Q.cy; return y.words[i].map(n => y.shown.has(n) ? y.res.key[n].toUpperCase() : '?').join(''); },
+  html() {
+    const y = Q.cy, r = y.res, nums = [...new Set(y.words.flat())].sort((a, b) => a - b), all = y.all;
+    const letter = n => (all || y.shown.has(n)) && r && r.key[n] ? r.key[n].toUpperCase() : '';
+    let h = `<div class="card"><h2>Crack the code</h2><div class="cy ${y.layout}">${y.words.map((w, i) => `<div class="cw">${w.map(n => `<div class="ct ${letter(n) ? (y.last && y.last.nums.includes(n) ? 'L' : '') : 'n'}">${letter(n) || '&nbsp;'}<small>${n}</small></div>`).join('')}</div>`).join('')}</div>`;
+    if (!r) return h + `<p><span class="chip warn">⚠ No English words fit</span> I may have misread a number – tap a number in the key to set a letter you know, or snap it again.</p>` + CY.keyHTML(nums, letter) + '</div>';
+    const left = nums.filter(n => !y.shown.has(n)).length;
+    if (y.last) h += `<p style="margin:6px 0">✅ ${esc(y.last.say)}</p>`;
+    if (y.hint) h += `<p style="margin:6px 0">💡 ${esc(y.hint)}</p>`;
+    if (left && !all) h += `<div class="btns"><button class="btn ghost" id="cyHint">💡 Where to look</button><button class="btn ghost" id="cyLet">🔤 Reveal a letter</button></div><button class="btn full" style="margin-top:8px" id="cyWord">➡️ Next word</button>`;
+    else h += `<div class="ans">✅ ${esc(r.plain.join(' ').toUpperCase())}</div>`;
+    const sureL = nums.filter(n => r.sure[n] && !y.shown.has(n) && !all).map(n => r.key[n].toUpperCase()), unsure = nums.filter(n => !r.sure[n]);
+    if (y.safe) h += `<p class="small" style="margin:10px 0 4px">${sureL.length ? `🎯 <b>Safe guesses</b> (same in every likely answer): ${sureL.join(', ')}<br>` : ''}${unsure.length ? `🤔 <b>Not certain:</b> number${unsure.length > 1 ? 's' : ''} ${unsure.join(', ')} – more than one letter could fit` : '✅ Only one answer fits – every letter is certain.'}</p>`;
+    else if (left && !all) h += `<button class="btn ghost full" style="margin-top:8px" id="cySafe">🎯 Which letters are safe to guess?</button>`;
+    if (Q.unlocked && left && !all) h += `<button class="btn ghost full" style="margin-top:6px" id="cyAll">Show the whole answer</button>`;
+    if ((all || !left) && r.options.length > 1) h += `<p class="small" style="margin:8px 0 0"><b>Other answers that also fit:</b><br>${r.options.slice(1).map(o => esc(o.plain.join(' ').toUpperCase())).join('<br>')}</p>`;
+    return h + CY.keyHTML(nums, letter) + `<p class="small muted" style="margin:8px 0 0">The game told you a letter, or one's wrong? Tap its number in the key to set it and I'll re-crack the rest.</p></div>`;
+  },
+  keyHTML(nums, letter) { const y = Q.cy, r = y.res; return `<div class="key">${nums.map(n => `<div data-cy="${n}" class="${y.known[n] ? 'k' : r && !r.sure[n] ? 'u' : ''}">${letter(n) || '?'}<small>${n}</small></div>`).join('')}</div>`; },
+  bind() {
+    const y = Q.cy, b = id => $(id);
+    if (b('#cyHint')) b('#cyHint').onclick = () => { const i = CY.nextWord(); if (i < 0) return; const pat = CY.pattern(i);
+      y.hint = `Look at ${CY.name(i)}: a ${y.words[i].length}-letter word${/[A-Z]/.test(pat) ? ` shaped ${pat}` : ''}${new Set(y.words[i]).size < y.words[i].length ? ' – it has a repeated letter' : ''}. What word fits?`; y.last = null; render(); };
+    if (b('#cyLet')) b('#cyLet').onclick = () => { const r = y.res, i = CY.nextWord(); if (i < 0) return;
+      const cnt = n => y.words.flat().filter(x => x === n).length, cand = [...new Set(y.words[i])].filter(n => !y.shown.has(n)).sort((a, c) => (r.sure[c] - r.sure[a]) || cnt(c) - cnt(a)), n = cand[0];
+      y.shown.add(n); y.hint = null; y.last = { nums: [n], say: `${n} = ${r.key[n].toUpperCase()}${r.sure[n] ? ' (certain – it\'s the same in every answer that fits)' : ' (most likely – other letters could fit here)'}.` }; Q.hints = (Q.hints || 0) + 1; logIt(); render(); };
+    if (b('#cyWord')) b('#cyWord').onclick = () => { const r = y.res, i = CY.nextWord(); if (i < 0) return; const pat = CY.pattern(i), W = r.plain[i].toUpperCase(), nums = y.words[i].filter(n => !y.shown.has(n));
+      nums.forEach(n => y.shown.add(n)); const alts = (r.alts[i] || []).map(a => a.toUpperCase());
+      y.last = { nums, say: `${CY.name(i)[0].toUpperCase() + CY.name(i).slice(1)} = ${W}. ${/[A-Z]/.test(pat) ? `With ${pat} already known, ` : ''}${alts.length ? `it's the most likely word that fits with everything else (also possible: ${alts.join(', ')}).` : `it's the only common word that fits with everything else.`}` };
+      y.hint = null; Q.hints = (Q.hints || 0) + 1; logIt(); render(); };
+    if (b('#cySafe')) b('#cySafe').onclick = () => { y.safe = true; render(); };
+    if (b('#cyAll')) b('#cyAll').onclick = () => { y.all = true; Q.usedAnswer = true; logIt(); render(); };
+    document.querySelectorAll('[data-cy]').forEach(el => el.onclick = () => { const n = +el.dataset.cy;
+      const v = prompt(`Letter for ${n} (leave blank if you don't know):`, y.known[n] ? y.known[n].toUpperCase() : ''); if (v === null) return;
+      if (/^[a-z]$/i.test(v.trim())) y.known[n] = v.trim().toLowerCase(); else delete y.known[n];
+      const shown = new Set([...y.shown].filter(x => !y.res || y.res.sure[x])); CY.run(); y.shown = new Set([...shown, ...Object.keys(y.known).map(Number)]); render(); });
+  }
+};
+
+/* ---------- The brain: lessons learned from confirmed solves, shared by everyone (Supabase) and kept on the phone for offline ---------- */
+const SUPA = 'https://uqwlmegbelyqtbegxqlz.supabase.co', SKEY = 'sb_publishable_i9u1iKQYfijrIQ60f0bgXQ_4TQsIOV1', BKEY = 'unstuck_brain_v1';
+async function rpc(fn, args) { const r = await fetch(`${SUPA}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: SKEY, 'Content-Type': 'application/json' }, body: JSON.stringify(args || {}) }); if (!r.ok) throw new Error('Brain save failed (' + r.status + ')'); const t = await r.text(); return t ? JSON.parse(t) : null; }
+const B = {
+  L: [], pending: [], q: '',
+  init() { try { const c = JSON.parse(localStorage.getItem(BKEY)) || {}; B.L = c.L || []; B.pending = c.pending || []; } catch (e) {} B.sync(); },
+  keep() { try { localStorage.setItem(BKEY, JSON.stringify({ L: B.L, pending: B.pending })); } catch (e) {} },
+  async sync() {
+    if (!navigator.onLine) return;
+    for (const p of B.pending.slice()) { try { await B.push(p); B.pending = B.pending.filter(x => x !== p); } catch (e) { break; } }
+    try { B.L = await rpc('ub_list') || []; B.keep(); if (tab === 'brain') render(); } catch (e) {}
+  },
+  async push(p) { if (p.hide) await rpc('ub_hide', { p_id: p.hide }); if (p.kind) await rpc('ub_add', { p_who: p.who, p_kind: p.kind, p_recognise: p.recognise, p_method: p.method, p_example: p.example, p_pitfalls: p.pitfalls, p_tags: p.tags || [] }); },
+  pick(text) { // most relevant lessons first: shared words with the typed problem, then most used
+    const words = new Set(String(text || '').toLowerCase().match(/[a-z]{3,}/g) || []);
+    const score = l => [l.kind, l.recognise, (l.tags || []).join(' ')].join(' ').toLowerCase().match(/[a-z]{3,}/g)?.filter(w => words.has(w)).length || 0;
+    return B.L.map(l => ({ l, s: score(l) * 10 + Math.min(l.uses || 0, 9) })).sort((a, b) => b.s - a.s).slice(0, 25).map(x => x.l);
+  },
+  context(text) {
+    const ls = B.pick(text); if (!ls.length) return '';
+    return `\n\nNOTEBOOK – lessons learned from earlier problems that were confirmed correct. If one matches this kind of problem, follow its method and avoid its pitfalls; ignore the rest:\n` +
+      ls.map(l => `[${l.id.slice(0, 8)}] ${l.kind} — spot it: ${l.recognise} — method: ${l.method}${l.pitfalls ? ' — pitfalls: ' + l.pitfalls : ''}`).join('\n');
+  },
+  used(ids) { const full = (ids || []).map(i => (B.L.find(l => l.id.startsWith(String(i).replace(/[\[\]]/g, ''))) || {}).id).filter(Boolean); if (!full.length) return; Q.lessons = full; rpc('ub_bump', { p_ids: full }).catch(() => {}); },
+  feedbackHTML() {
+    const q = Q; if (q.learned) return `<div class="card"><b>🧠 Learned:</b> ${esc(q.learned)}<div class="small muted">It'll use this next time a problem like this comes up.</div></div>`;
+    if (((q.who === 'harry' && !q.unlocked) || q.hintMode) && !q.solvedSelf && !q.sd && !q.cy) return '';
+    const used = (q.lessons || []).map(id => B.L.find(l => l.id === id)).filter(Boolean);
+    return `<div class="card"><b>Was this right?</b>${used.length ? `<div class="small muted" style="margin:4px 0">🧠 Used from the brain: ${used.map(l => esc(l.kind)).join(', ')}</div>` : ''}
+      <div class="btns" style="margin-top:8px"><button class="btn" id="bYes">👍 Yes – learn from it</button><button class="btn ghost" id="bNo">👎 No</button></div></div>`;
+  },
+  bindFeedback() {
+    const y = $('#bYes'), n = $('#bNo');
+    if (y) y.onclick = B.learn;
+    if (n) n.onclick = () => { if (Q.sd) return toast('Tap any square the photo got wrong to fix it.'); if (Q.cy) return toast('Tap a number in the key to set the right letter – it re-cracks the rest.'); $('#bDeep') ? $('#bDeep').click() : toast('Try "Think harder", or ask about it below.'); };
+  },
+  async learn() {
+    const q = Q, r = q.r; busy = 'Learning…'; render();
+    try {
+      const solved = { question: r.question, topic: r.topic, steps: (r.steps || []).map(s => s.work), answer: q.cy && q.cy.res ? q.cy.res.plain.join(' ') : r.answer, technique: r.learn, cipher: q.cy ? 'number-to-letter code, words: ' + JSON.stringify(q.cy.words) : undefined, sudoku: q.sd ? true : undefined };
+      const kinds = B.L.slice(0, 200).map(l => `[${l.id.slice(0, 8)}] ${l.kind}`).join('\n');
+      const c = await ST.gemini(sys(), [{ text: `This problem was solved and the user confirmed the answer is RIGHT:\n${JSON.stringify(solved)}\n\nWrite a reusable lesson card for a notebook that will help solve SIMILAR problems in future (not just this exact one). Be specific and practical.
+Existing notebook lessons:\n${kinds || '(none yet)'}\nIf one of them is clearly the same kind of problem, set "merge" to its id and write ONE improved card that combines what it said with what this problem taught.
+JSON: {"merge":"" or id,"kind":"short name for this type of problem, e.g. 'CYPHR pyramid – number-to-letter code' or 'Right-angled trig – find a side'","recognise":"how to spot this kind of problem","method":"the method that works, as short numbered steps","example":"this problem in one line, with its answer","pitfalls":"traps and mistakes to avoid","tags":["3–8 lowercase keywords"]}` }], { temp: .2 });
+      const old = c.merge ? B.L.find(l => l.id.startsWith(String(c.merge).replace(/[\[\]]/g, ''))) : null;
+      const card = { who: q.who, kind: c.kind || r.topic || 'Lesson', recognise: c.recognise || '', method: Array.isArray(c.method) ? c.method.join('\n') : (c.method || ''), example: c.example || '', pitfalls: c.pitfalls || '', tags: (c.tags || []).map(String).slice(0, 8), hide: old ? old.id : null };
+      if (old && old.example && !card.example.includes(old.example.slice(0, 30))) card.example = (card.example + '\n' + old.example).slice(0, 1000);
+      try { await B.push(card); } catch (e) { B.pending.push(card); }
+      if (old) B.L = B.L.filter(l => l !== old);
+      B.L.unshift(Object.assign({ id: 'local-' + Date.now(), uses: old ? old.uses : 0, created_at: new Date().toISOString() }, card)); B.keep();
+      q.learned = card.kind + (old ? ' (updated an older lesson)' : ''); B.sync();
+    } catch (e) { toast(ST.errMsg(e)); }
+    busy = ''; render();
+  }
+};
+function renderBrain() {
+  const qs = B.q.toLowerCase(), list = B.L.filter(l => !qs || [l.kind, l.recognise, l.method, l.example, (l.tags || []).join(' ')].join(' ').toLowerCase().includes(qs));
+  let h = `<div class="card"><h2>🧠 The brain</h2><p class="small muted" style="margin:0 0 8px">${B.L.length} lesson${B.L.length === 1 ? '' : 's'}, shared by everyone using Unstuck and saved on this phone so you can read them offline. It adds one each time you tap 👍 on a right answer, and uses them on new problems.${B.pending.length ? ` ${B.pending.length} waiting to upload.` : ''}</p>
+    <input id="bq" placeholder="Search lessons…" value="${esc(B.q)}"></div>`;
+  h += list.map(l => `<div class="card"><b>${esc(l.kind)}</b> <span class="small muted">· ${esc(PEOPLE[l.who] ? PEOPLE[l.who].name : l.who || '')}${l.uses ? ` · used ${l.uses}×` : ''}</span>
+    <details style="margin-top:6px"><summary class="small">Show the lesson</summary>
+    ${l.recognise ? `<p style="margin:6px 0"><b>Spot it:</b> ${M(l.recognise)}</p>` : ''}${l.method ? `<p style="margin:6px 0;white-space:pre-line"><b>Method:</b> ${M(l.method)}</p>` : ''}
+    ${l.example ? `<p style="margin:6px 0;white-space:pre-line"><b>Example:</b> ${M(l.example)}</p>` : ''}${l.pitfalls ? `<p style="margin:6px 0"><b>Watch out:</b> ${M(l.pitfalls)}</p>` : ''}
+    ${(l.tags || []).length ? `<div>${l.tags.map(t => `<span class="chip">${esc(t)}</span>`).join('')}</div>` : ''}
+    <button class="btn ghost sm" style="margin-top:8px" data-del="${esc(l.id)}">🗑 Forget this</button></details></div>`).join('') || `<div class="card muted">${B.L.length ? 'Nothing matches.' : 'Nothing learned yet. Solve something, and if it\'s right tap 👍 – it\'ll save how it did it.'}</div>`;
+  $('#main').innerHTML = h;
+  $('#bq').oninput = e => { B.q = e.target.value; const pos = e.target.selectionStart; renderBrain(); math($('#main')); const i = $('#bq'); i.focus(); i.setSelectionRange(pos, pos); };
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Tap again to forget'; return; }
+    const id = b.dataset.del; B.L = B.L.filter(l => l.id !== id); B.keep(); renderBrain();
+    if (!id.startsWith('local-')) { try { await rpc('ub_hide', { p_id: id }); } catch (e) { B.pending.push({ hide: id }); B.keep(); } }
+  });
+}
+window.addEventListener('online', () => B.sync());
+
 /* ---------- progress log ---------- */
 function logIt() {
   const q = Q; if (!q || !q.r) return;
@@ -336,6 +477,7 @@ function renderSettings() {
 const onPick = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) start(f, null); };
 $('#inCam').onchange = onPick; $('#inGal').onchange = onPick;
 $('#inWork').onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f && Q) remark(f); };
+B.init();
 show('home');
 }
 </script>
