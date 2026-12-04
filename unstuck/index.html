@@ -31,6 +31,10 @@
 .chat .a{background:var(--card2);border-radius:14px 14px 14px 4px;padding:8px 12px;margin:6px 0;max-width:94%}
 .katex{font-size:1.08em}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.sd{display:grid;grid-template-columns:repeat(9,1fr);border:2px solid var(--ink);border-radius:6px;overflow:hidden;width:100%;max-width:360px;margin:10px auto;aspect-ratio:1}
+.sd div{display:flex;align-items:center;justify-content:center;font:600 19px system-ui;border-right:1px solid var(--line);border-bottom:1px solid var(--line);cursor:pointer;color:var(--ink)}
+.sd .br{border-right:2px solid var(--ink)}.sd .bb{border-bottom:2px solid var(--ink)}
+.sd .p{color:var(--accent)}.sd .x{color:var(--muted);font-weight:400}.sd .h{background:#24405a}.sd .L{background:#2f5a3e;color:#fff}
 .seg button{border:1px solid var(--line);background:var(--card2);color:var(--ink);border-radius:10px;min-height:46px;font:600 15px system-ui;cursor:pointer}
 .seg button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 </style>
@@ -61,7 +65,7 @@ let tab = 'home', mode = 'stuck', Q = null, busy = '';
 /* M(): show text that may contain maths. Proper $…$ maths is rendered later by auto-render;
    bare LaTeX (\text{…} = \pi r^2) is tidied and rendered here so no backslashes ever show. */
 function M(s) {
-  s = String(s ?? '');
+  s = String(s ?? '').replace(/\$([^$]+)\$/g, (m, c) => !c.includes('\\') && /(?<![a-zA-Z])[a-zA-Z]{2,}(?![a-zA-Z])/.test(c) ? c : m);
   if (s.includes('$') || !/\\[a-zA-Z]+/.test(s) || !window.katex) return esc(s);
   // bare LaTeX: words become normal text, only the maths bits go through KaTeX (so long lines still wrap)
   try {
@@ -112,9 +116,10 @@ async function start(file, typed) {
 async function solve() {
   const parts = Q.img ? [ST.imgPart(Q.img.b64)] : [];
   const r = await ST.gemini(sys(), parts.concat({ text: `${Q.typed ? 'Problem: ' + Q.typed : 'The photo shows the problem (possibly several – if so, use the one that is circled/marked, or the first unanswered one).'}
-Solve it. Give: "subject", "topic" (e.g. "Quadratics – factorising"), "question" (the question as you read it), "plain" (what the question is really asking, in plain everyday words${GEN() ? '' : ' a 15-year-old would use'} – 1 or 2 short sentences, no jargon), "given" (what information you're given, short), "find" (what you need to work out, short), "steps": array of 2–7 steps, each {"hint": a nudge that helps without giving the step away, "work": the working for this step (LaTeX), "why": one line on why this step}, "answer" (final answer with units, LaTeX), "check" (a quick way to check the answer), "exam_tip" (${GEN() ? 'one practical tip: a rule of thumb, a common mistake or what to watch out for in real life' : 'one exam technique tip: marks, common mistakes, what to show'}), "confidence" ("high"/"medium"/"low"), "features" (up to 4 {"label":"1–3 words","note":"what this bit of the question tells you","box_2d":[ymin,xmin,ymax,xmax] 0–1000} for key information in the photo; [] if typed).
+Solve it. Every step must use the actual numbers and details of THIS problem – never generic method descriptions. Give: "subject", "topic" (e.g. "Quadratics – factorising"), "question" (the question as you read it), "plain" (what the question is really asking, in plain everyday words${GEN() ? '' : ' a 15-year-old would use'} – 1 or 2 short sentences, no jargon), "given" (what information you're given, short), "find" (what you need to work out, short), "steps": array of 2–7 steps, each {"hint": a nudge that helps without giving the step away, "work": the working for this step (LaTeX), "why": one line on why this step}, "answer" (final answer with units, LaTeX), "check" (a quick way to check the answer), "exam_tip" (${GEN() ? 'one practical tip: a rule of thumb, a common mistake or what to watch out for in real life' : 'one exam technique tip: marks, common mistakes, what to show'}), "confidence" ("high"/"medium"/"low"), "sudoku" (ONLY if the problem is a Sudoku: the grid as exactly 81 characters, row by row from the top-left, a digit for every filled square and 0 for every blank – read every row very carefully; otherwise ""), "features" (up to 4 {"label":"1–3 words","note":"what this bit of the question tells you","box_2d":[ymin,xmin,ymax,xmax] 0–1000} for key information in the photo; [] if typed).
 JSON: {...}` }), { temp: .1, think: 'medium' });
   Q.r = r; Q.feats = (r.features || []).filter(f => Array.isArray(f.box_2d) && f.label);
+  const g = SD.parse(r.sudoku); if (g) { Q.sd = { g, cur: g.slice(), sol: SD.solve(g), hint: null, last: null, all: false }; Q.feats = []; return; }
   verify();
 }
 async function verify() {
@@ -137,7 +142,8 @@ function renderQ() {
   h += `<div class="card"><div class="small muted">${esc(r.subject)} · ${esc(r.topic)}</div><div style="margin-top:6px">${M(r.question)}</div>
     ${r.plain ? `<div style="margin-top:10px;background:var(--card2);border-radius:10px;padding:10px"><b>🗣️ In plain English:</b> ${M(r.plain)}${r.given || r.find ? `<div class="small" style="margin-top:6px">${r.given ? `<b>You know:</b> ${M(r.given)}<br>` : ''}${r.find ? `<b>You need:</b> ${M(r.find)}` : ''}</div>` : ''}</div>` : ''}
     ${r.confidence === 'low' ? '<div style="margin-top:8px"><span class="chip warn">⚠ Not fully sure of this one – ' + (GEN() ? 'double-check it' : 'check with your tutor') + '</span></div>' : ''}</div>`;
-  if (q.who === 'harry' && !q.unlocked) {
+  if (q.sd) h += sdHTML();
+  else if (q.who === 'harry' && !q.unlocked) {
     h += `<div class="card"><h2>Work it out</h2>${r.steps.map((s, i) => i < q.open ? `<div class="step open"><div class="h">💡 ${M(s.hint)}</div>${i < q.open - 1 || q.showWork ? `<div style="margin-top:6px">${M(s.work)}</div><div class="small muted">${M(s.why)}</div>` : ''}</div>` : '').join('')}
       <div class="reveal">${q.open < r.steps.length ? `<button class="btn" id="bHint">💡 ${q.open ? 'Next hint' : 'Give me a hint'}</button>` : ''}${q.open ? `<button class="btn ghost" id="bWork">👀 Show this step's working</button>` : ''}</div>
       <div class="row" style="margin-top:12px"><input id="try" placeholder="I think the answer is…"><button class="btn ghost" id="bTry" style="min-width:76px">Check</button></div>
@@ -150,7 +156,7 @@ function renderQ() {
       ${r.check ? `<p class="small" style="margin:8px 0 0"><b>Check it:</b> ${M(r.check)}</p>` : ''}</div>`;
   }
   if (r.exam_tip) h += `<div class="card"><b>${GEN() ? '💡 Handy tip' : '🎯 Exam tip'}:</b> ${M(r.exam_tip)}</div>`;
-  h += chatHTML() + `<div class="btns"><button class="btn ghost" id="bPrac">🔁 3 more like this</button><button class="btn ghost" id="bNew">📷 Next question</button></div>${q.prac ? pracHTML() : ''}`;
+  h += chatHTML() + `<div class="btns">${q.sd ? '' : '<button class="btn ghost" id="bPrac">🔁 3 more like this</button>'}<button class="btn ghost" id="bNew">📷 Next question</button></div>${q.prac ? pracHTML() : ''}`;
   $('#main').innerHTML = h; bindQ();
 }
 function chatHTML() { return `<div class="card chat"><h2>Ask about it</h2>${Q.chat.map(m => `<div class="${m.q ? 'q' : 'a'}">${M(m.q || m.a)}</div>`).join('')}<div class="row" style="margin-top:8px"><input id="ask" placeholder="${GEN() ? 'e.g. what if commission is 2%?' : 'e.g. why do we divide both sides?'}"><button class="btn" id="bAsk" style="min-width:64px">Ask</button></div></div>`; }
@@ -166,6 +172,7 @@ function bindQ() {
     b('#bUnlock').closest('.lock').after(box); $('#pin').focus(); $('#pinGo').onclick = () => { if ($('#pin').value === D.pin) { q.unlocked = true; q.usedAnswer = true; logIt(); render(); } else toast('Wrong code'); }; };
   if (b('#bAsk')) { const go = () => ask($('#ask').value.trim()); b('#bAsk').onclick = go; b('#ask').onkeydown = e => { if (e.key === 'Enter') go(); }; }
   if (b('#bPrac')) b('#bPrac').onclick = practice;
+  if (q.sd) bindSD();
   if (b('#bNew')) b('#bNew').onclick = () => { Q = null; render(); };
 }
 async function tryAnswer(a) {
@@ -177,7 +184,7 @@ async function tryAnswer(a) {
 async function ask(text) {
   if (!text) return; Q.chat.push({ q: text }); busy = 'Thinking…'; render();
   const lock = Q.who === 'harry' && !Q.unlocked ? ' Do NOT reveal the final answer – guide him with questions and hints.' : '';
-  try { const r = await ST.gemini(sys(), [{ text: `We're working on: ${Q.r.question} (${Q.r.topic}). Steps so far: ${JSON.stringify(Q.r.steps.map(s => s.work))}. Chat so far: ${JSON.stringify(Q.chat.slice(0, -1))}. New question: "${text}". Answer in under 120 words.${lock} JSON: {"answer":""}` }], { temp: .3 });
+  try { const r = await ST.gemini(sys(), [{ text: `We're working on: ${Q.r.question} (${Q.r.topic}).${Q.sd ? ` It is a Sudoku. Grid now (81 chars, 0 = blank): ${Q.sd.cur.join('')}. Full solution: ${(Q.sd.sol || []).join('')}. Rows/columns are numbered 1–9 from the top-left.` : ''} Steps so far: ${JSON.stringify(Q.r.steps.map(s => s.work))}. Chat so far: ${JSON.stringify(Q.chat.slice(0, -1))}. New question: "${text}". Answer in under 120 words.${lock} JSON: {"answer":""}` }], { temp: .3 });
     Q.chat.push({ a: r.answer || '' }); } catch (e) { Q.chat.push({ a: ST.errMsg(e) }); }
   busy = ''; render();
 }
@@ -211,6 +218,68 @@ function renderMarks(h) {
 async function remark(file) {
   try { const im = await ST.loadImg(file); const s = ST.shrink(im, 1280, .85); Q.img = { url: s.url, b64: s.b64, canvas: s.canvas }; Q.sel = -1; } catch (e) { toast(e.message); return; }
   busy = 'Re-marking…'; render(); try { await mark(); Q.remarks = (Q.remarks || 0) + 1; logIt(); } catch (e) { toast(ST.errMsg(e)); } busy = ''; render();
+}
+
+/* ---------- Sudoku: Gemini only reads the grid; the app does the logic so every move is right and explained ---------- */
+const SD = {
+  parse(t) { t = String(t || '').replace(/[.\-_ ]/g, '0').replace(/[^0-9]/g, ''); return t.length === 81 ? [...t].map(Number) : null; },
+  cands(b, i) { if (b[i]) return []; const u = new Set(SD.P[i].map(j => b[j])); return [1, 2, 3, 4, 5, 6, 7, 8, 9].filter(n => !u.has(n)); },
+  valid(b) { for (let i = 0; i < 81; i++) if (b[i] && SD.P[i].some(j => b[j] === b[i])) return false; return true; },
+  solve(b0) {
+    const b = b0.slice(); let n = 0;
+    const go = () => { if (++n > 300000) return false; let best = -1, bc = null;
+      for (let i = 0; i < 81; i++) if (!b[i]) { const c = SD.cands(b, i); if (!c.length) return false; if (!bc || c.length < bc.length) { best = i; bc = c; if (c.length === 1) break; } }
+      if (best < 0) return true; for (const v of bc) { b[best] = v; if (go()) return true; } b[best] = 0; return false; };
+    return SD.valid(b) && go() ? b : null;
+  },
+  box: ['top-left', 'top-middle', 'top-right', 'middle-left', 'centre', 'middle-right', 'bottom-left', 'bottom-middle', 'bottom-right'],
+  at: i => `row ${Math.floor(i / 9) + 1}, column ${i % 9 + 1}`,
+  next(b, sol) {
+    for (const u of SD.U) for (let n = 1; n <= 9; n++) {
+      if (u.cells.some(i => b[i] === n)) continue;
+      const spots = u.cells.filter(i => !b[i] && SD.cands(b, i).includes(n));
+      if (spots.length === 1) { const i = spots[0], nm = u.t === 'box' ? `the ${SD.box[u.k]} box` : `${u.t} ${u.k + 1}`;
+        if (sol && sol[i] !== n) continue;
+        return { i, n, cells: u.cells, hint: `Look at ${nm}. Where can the ${n} go?`, why: `${n} has to go somewhere in ${nm}, and every other empty square there already sees a ${n} in its row, column or box – so it can only go in ${SD.at(i)}.` }; }
+    }
+    for (let i = 0; i < 81; i++) if (!b[i]) { const c = SD.cands(b, i); if (c.length === 1 && (!sol || sol[i] === c[0]))
+      return { i, n: c[0], cells: SD.P[i].concat(i), hint: `Look at ${SD.at(i)} – only one number fits there.`, why: `${SD.at(i)} can only be ${c[0]}: its row, column and box already have every other number.` }; }
+    const i = b.findIndex(v => !v); if (i < 0 || !sol) return null;
+    return { i, n: sol[i], cells: [i], hint: `No easy move left – this bit needs a harder trick (pairs). Tap "Next move" to see it.`, why: `This one needs an advanced technique. From the full solution, ${SD.at(i)} is ${sol[i]}.` };
+  }
+};
+SD.P = [...Array(81)].map((_, i) => { const r = Math.floor(i / 9), c = i % 9, br = r - r % 3, bc = c - c % 3, p = new Set();
+  for (let k = 0; k < 9; k++) { p.add(r * 9 + k); p.add(k * 9 + c); p.add((br + Math.floor(k / 3)) * 9 + bc + k % 3); } p.delete(i); return [...p]; });
+SD.U = [];
+for (let k = 0; k < 9; k++) SD.U.push({ t: 'box', k, cells: [...Array(9)].map((_, j) => (Math.floor(k / 3) * 3 + Math.floor(j / 3)) * 9 + (k % 3) * 3 + j % 3) });
+for (let k = 0; k < 9; k++) SD.U.push({ t: 'row', k, cells: [...Array(9)].map((_, j) => k * 9 + j) });
+for (let k = 0; k < 9; k++) SD.U.push({ t: 'column', k, cells: [...Array(9)].map((_, j) => j * 9 + k) });
+function sdHTML() {
+  const s = Q.sd, show = s.all && s.sol ? s.sol : s.cur, hi = new Set(s.hint ? s.hint.cells : []), left = s.cur.filter(v => !v).length;
+  const cells = show.map((v, i) => { const c = i % 9, r = Math.floor(i / 9);
+    const cls = [c === 2 || c === 5 ? 'br' : '', r === 2 || r === 5 ? 'bb' : '', s.g[i] ? '' : s.cur[i] ? 'p' : v ? 'x' : '', s.last && s.last.i === i ? 'L' : hi.has(i) ? 'h' : ''].join(' ');
+    return `<div class="${cls}" data-sd="${i}">${v || ''}</div>`; }).join('');
+  let h = `<div class="card"><h2>Sudoku</h2><div class="sd">${cells}</div>`;
+  if (!s.sol) h += `<p style="margin:6px 0"><span class="chip warn">⚠ This grid doesn't work</span> I've probably misread a number. Check it against your puzzle and tap any square to fix it.</p>`;
+  else if (!left) h += `<div class="ans">🎉 Solved!</div>`;
+  else {
+    if (s.last) h += `<p style="margin:6px 0">✅ <b>${s.last.n}</b> in ${SD.at(s.last.i)}. ${esc(s.last.why)}</p>`;
+    if (s.hint) h += `<p style="margin:6px 0">💡 ${esc(s.hint.hint)}</p>`;
+    h += `<p class="small muted" style="margin:6px 0">${left} squares to go · white = in the puzzle, green = worked out. Wrong number? Tap the square to fix it.</p>
+      <div class="btns"><button class="btn ghost" id="sdHint">💡 Where to look</button><button class="btn" id="sdNext">➡️ Next move</button></div>
+      ${Q.unlocked ? `<button class="btn ghost full" style="margin-top:8px" id="sdAll">${s.all ? 'Hide' : 'Show'} the full solution</button>` : ''}`;
+  }
+  return h + '</div>';
+}
+function bindSD() {
+  const s = Q.sd, b = id => $(id);
+  if (b('#sdHint')) b('#sdHint').onclick = () => { s.hint = SD.next(s.cur, s.sol); s.last = null; render(); };
+  if (b('#sdNext')) b('#sdNext').onclick = () => { const m = SD.next(s.cur, s.sol); if (!m) return; s.cur[m.i] = m.n; s.last = m; s.hint = null; Q.hints = (Q.hints || 0) + 1; if (!s.cur.includes(0)) Q.solvedSelf = Q.who === 'harry' && !Q.usedAnswer; logIt(); render(); };
+  if (b('#sdAll')) b('#sdAll').onclick = () => { s.all = !s.all; render(); };
+  document.querySelectorAll('[data-sd]').forEach(el => el.onclick = () => {
+    const i = +el.dataset.sd, v = prompt(`Number for ${SD.at(i)} (leave blank to clear):`, s.g[i] || ''); if (v === null) return;
+    const n = parseInt(v, 10) || 0; if (n < 0 || n > 9) return;
+    s.g[i] = n; s.cur = s.g.slice(); s.sol = SD.solve(s.g); s.last = s.hint = null; s.all = false; render(); });
 }
 
 /* ---------- progress log ---------- */
