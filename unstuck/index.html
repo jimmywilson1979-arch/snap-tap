@@ -105,21 +105,40 @@ function renderHome() {
 }
 
 /* ---------- I'm stuck ---------- */
+const MUST = `You MUST actually solve it completely and give the concrete final answer (the actual number, words, decoded message, move, value…) – never just describe the method, the kind of rule, or what "would" be done. Work out exactly what kind of problem or puzzle it is and its rules, then solve it. Every step must show a real deduction with the real values from THIS problem. If you genuinely can't be sure, still give your best concrete answer and set confidence to "low".`;
+const FIELDS = () => `"subject", "topic" (e.g. "Quadratics – factorising"), "question" (the question as you read it), "plain" (what the question is really asking, in plain everyday words${GEN() ? '' : ' a 15-year-old would use'} – 1 or 2 short sentences, no jargon), "given" (what information you're given, short), "find" (what you need to work out, short), "steps": array of 2–7 steps, each {"hint": a nudge that helps without giving the step away, "work": the working for this step (LaTeX), "why": one line on why this step}, "answer" (final answer with units, LaTeX), "check" (a quick way to check the answer), "learn" (teach the method: 2–4 short sentences on the general technique behind this, how to spot when to use it and how to do similar ones yourself), "exam_tip" (${GEN() ? 'one practical tip: a rule of thumb, a common mistake or what to watch out for in real life' : 'one exam technique tip: marks, common mistakes, what to show'}), "confidence" ("high"/"medium"/"low"), "sudoku" (ONLY if the problem is a Sudoku: the grid as exactly 81 characters, row by row from the top-left, a digit for every filled square and 0 for every blank – read every row very carefully; otherwise ""), "features" (up to 4 {"label":"1–3 words","note":"what this bit of the question tells you","box_2d":[ymin,xmin,ymax,xmax] 0–1000} for key information in the photo; [] if typed)`;
 async function start(file, typed) {
   let img = null;
   if (file) { try { const im = await ST.loadImg(file); const s = ST.shrink(im, 1280, .85); img = { url: s.url, b64: s.b64, canvas: s.canvas }; } catch (e) { toast(e.message); return; } }
   Q = { id: 'q' + Date.now().toString(36), who: D.who, mode, date: new Date().toISOString(), img, typed, r: null, open: 0, unlocked: D.who !== 'harry', chat: [], marks: null, tries: [], feats: [], sel: -1 };
   busy = mode === 'check' ? 'Marking…' : 'Reading the question…'; show('home'); render();
-  try { mode === 'check' ? await mark() : await solve(); logIt(); } catch (e) { toast(ST.errMsg(e)); Q = null; }
+  try { mode === 'check' ? await mark() : await solve(); logIt();
+    if (Q && Q.mode === 'stuck' && !Q.sd && Q.r && Q.r.confidence !== 'high') { busy = 'Thinking harder…'; render(); try { await deep(); logIt(); } catch (e) { toast('Deeper check failed: ' + ST.errMsg(e)); } }
+  } catch (e) { toast(ST.errMsg(e)); Q = null; }
   busy = ''; render();
 }
 async function solve() {
   const parts = Q.img ? [ST.imgPart(Q.img.b64)] : [];
   const r = await ST.gemini(sys(), parts.concat({ text: `${Q.typed ? 'Problem: ' + Q.typed : 'The photo shows the problem (possibly several – if so, use the one that is circled/marked, or the first unanswered one).'}
-Solve it. Every step must use the actual numbers and details of THIS problem – never generic method descriptions. Give: "subject", "topic" (e.g. "Quadratics – factorising"), "question" (the question as you read it), "plain" (what the question is really asking, in plain everyday words${GEN() ? '' : ' a 15-year-old would use'} – 1 or 2 short sentences, no jargon), "given" (what information you're given, short), "find" (what you need to work out, short), "steps": array of 2–7 steps, each {"hint": a nudge that helps without giving the step away, "work": the working for this step (LaTeX), "why": one line on why this step}, "answer" (final answer with units, LaTeX), "check" (a quick way to check the answer), "exam_tip" (${GEN() ? 'one practical tip: a rule of thumb, a common mistake or what to watch out for in real life' : 'one exam technique tip: marks, common mistakes, what to show'}), "confidence" ("high"/"medium"/"low"), "sudoku" (ONLY if the problem is a Sudoku: the grid as exactly 81 characters, row by row from the top-left, a digit for every filled square and 0 for every blank – read every row very carefully; otherwise ""), "features" (up to 4 {"label":"1–3 words","note":"what this bit of the question tells you","box_2d":[ymin,xmin,ymax,xmax] 0–1000} for key information in the photo; [] if typed).
+Solve it. ${MUST}
+Give: ${FIELDS()}.
 JSON: {...}` }), { temp: .1, think: 'medium' });
   Q.r = r; Q.feats = (r.features || []).filter(f => Array.isArray(f.box_2d) && f.label);
   const g = SD.parse(r.sudoku); if (g) { Q.sd = { g, cur: g.slice(), sol: SD.solve(g), hint: null, last: null, all: false }; Q.feats = []; return; }
+  verify();
+}
+async function deep() {
+  // second, much harder attempt: high thinking + Gemini can write and run Python (brute-force ciphers, test rules, check sums)
+  const parts = Q.img ? [ST.imgPart(Q.img.b64)] : [];
+  const ask = `${Q.typed ? 'Problem: ' + Q.typed : 'The photo shows the problem.'}
+A first attempt gave this answer, which may be wrong or too vague: ${JSON.stringify({ question: Q.r.question, answer: Q.r.answer })}.
+Solve the problem COMPLETELY yourself and get the concrete final answer. ${MUST} Check every deduction. Write and run Python code wherever it helps (e.g. brute-force a cipher or code, test a pattern, check the arithmetic). Finish with: the final answer, the key deductions in order, and how to spot and use this technique next time.`;
+  let txt;
+  try { txt = await ST.gemini(sys(), parts.concat({ text: ask }), { temp: .2, think: 'high', code: true, raw: true, timeout: 180000 }); }
+  catch (e) { if (e.message !== 'CODEOFF') throw e; txt = await ST.gemini(sys(), parts.concat({ text: ask }), { temp: .2, think: 'high', raw: true, timeout: 180000 }); }
+  const r = await ST.gemini(sys(), [{ text: `Here is a full worked solution:\n${txt}\n\nRewrite it as JSON with these fields – keep its real answer and deductions, don't invent new ones, and use "features": []. Give: ${FIELDS()}.\nJSON: {...}` }], { temp: 0 });
+  Q.r = Object.assign({}, r, { features: Q.r.features }); Q.deep = true; Q.verified = null; Q.open = 0;
+  const g = SD.parse(r.sudoku); if (g) { Q.sd = { g, cur: g.slice(), sol: SD.solve(g), hint: null, last: null, all: false }; return; }
   verify();
 }
 async function verify() {
@@ -143,19 +162,22 @@ function renderQ() {
     ${r.plain ? `<div style="margin-top:10px;background:var(--card2);border-radius:10px;padding:10px"><b>🗣️ In plain English:</b> ${M(r.plain)}${r.given || r.find ? `<div class="small" style="margin-top:6px">${r.given ? `<b>You know:</b> ${M(r.given)}<br>` : ''}${r.find ? `<b>You need:</b> ${M(r.find)}` : ''}</div>` : ''}</div>` : ''}
     ${r.confidence === 'low' ? '<div style="margin-top:8px"><span class="chip warn">⚠ Not fully sure of this one – ' + (GEN() ? 'double-check it' : 'check with your tutor') + '</span></div>' : ''}</div>`;
   if (q.sd) h += sdHTML();
-  else if (q.who === 'harry' && !q.unlocked) {
+  else if ((q.who === 'harry' && !q.unlocked) || q.hintMode) {
     h += `<div class="card"><h2>Work it out</h2>${r.steps.map((s, i) => i < q.open ? `<div class="step open"><div class="h">💡 ${M(s.hint)}</div>${i < q.open - 1 || q.showWork ? `<div style="margin-top:6px">${M(s.work)}</div><div class="small muted">${M(s.why)}</div>` : ''}</div>` : '').join('')}
       <div class="reveal">${q.open < r.steps.length ? `<button class="btn" id="bHint">💡 ${q.open ? 'Next hint' : 'Give me a hint'}</button>` : ''}${q.open ? `<button class="btn ghost" id="bWork">👀 Show this step's working</button>` : ''}</div>
       <div class="row" style="margin-top:12px"><input id="try" placeholder="I think the answer is…"><button class="btn ghost" id="bTry" style="min-width:76px">Check</button></div>
       ${q.tries.map(t => `<p class="small" style="margin:6px 0 0">${t.ok ? '✅' : '❌'} ${esc(t.a)} – ${M(t.say)}</p>`).join('')}</div>
-      <div class="lock">🔒 Full answer is locked<br><button class="btn ghost sm" style="margin-top:8px" id="bUnlock">Parent unlock</button></div>`;
+      ${q.hintMode ? `<button class="btn ghost full" style="margin-top:8px" id="bShowAns">✅ Show me the answer and workings</button>` : `<div class="lock">🔒 Full answer is locked<br><button class="btn ghost sm" style="margin-top:8px" id="bUnlock">Parent unlock</button></div>`}`;
   } else {
     h += `<div class="card"><h2>Workings</h2>${r.steps.map((s, i) => `<div class="step open"><b>${i + 1}.</b> ${M(s.work)}<div class="small muted">${M(s.why)}</div></div>`).join('')}
       <div class="ans">✅ ${M(r.answer)}</div>
       ${q.verified ? `<p class="small" style="margin:8px 0 0">${q.verified === 'yes' ? '🧮 Double-checked with a calculation – it agrees.' : `⚠️ A separate calculation got ${esc(q.verifyNote)} – check this one carefully.`}</p>` : ''}
-      ${r.check ? `<p class="small" style="margin:8px 0 0"><b>Check it:</b> ${M(r.check)}</p>` : ''}</div>`;
+      ${r.check ? `<p class="small" style="margin:8px 0 0"><b>Check it:</b> ${M(r.check)}</p>` : ''}
+      <div class="btns" style="margin-top:10px"><button class="btn ghost sm" id="bHints">🙈 Hide it – hints only</button><button class="btn ghost sm" id="bDeep">🔍 Not right? Think harder</button></div></div>`;
   }
+  if (r.learn) h += `<div class="card"><b>🎓 Learn it:</b> ${M(r.learn)}</div>`;
   if (r.exam_tip) h += `<div class="card"><b>${GEN() ? '💡 Handy tip' : '🎯 Exam tip'}:</b> ${M(r.exam_tip)}</div>`;
+  if (q.deep) h += `<p class="small muted" style="margin:0 4px 10px">🔍 Solved on a second, deeper pass.</p>`;
   h += chatHTML() + `<div class="btns">${q.sd ? '' : '<button class="btn ghost" id="bPrac">🔁 3 more like this</button>'}<button class="btn ghost" id="bNew">📷 Next question</button></div>${q.prac ? pracHTML() : ''}`;
   $('#main').innerHTML = h; bindQ();
 }
@@ -173,6 +195,9 @@ function bindQ() {
   if (b('#bAsk')) { const go = () => ask($('#ask').value.trim()); b('#bAsk').onclick = go; b('#ask').onkeydown = e => { if (e.key === 'Enter') go(); }; }
   if (b('#bPrac')) b('#bPrac').onclick = practice;
   if (q.sd) bindSD();
+  if (b('#bHints')) b('#bHints').onclick = () => { q.hintMode = true; q.open = 0; render(); window.scrollTo(0, 0); };
+  if (b('#bShowAns')) b('#bShowAns').onclick = () => { q.hintMode = false; q.usedAnswer = true; logIt(); render(); };
+  if (b('#bDeep')) b('#bDeep').onclick = async () => { busy = 'Thinking harder…'; render(); try { await deep(); logIt(); } catch (e) { toast(ST.errMsg(e)); } busy = ''; render(); };
   if (b('#bNew')) b('#bNew').onclick = () => { Q = null; render(); };
 }
 async function tryAnswer(a) {
@@ -183,7 +208,7 @@ async function tryAnswer(a) {
 }
 async function ask(text) {
   if (!text) return; Q.chat.push({ q: text }); busy = 'Thinking…'; render();
-  const lock = Q.who === 'harry' && !Q.unlocked ? ' Do NOT reveal the final answer – guide him with questions and hints.' : '';
+  const lock = (Q.who === 'harry' && !Q.unlocked) || Q.hintMode ? ' Do NOT reveal the final answer – guide him with questions and hints.' : '';
   try { const r = await ST.gemini(sys(), [{ text: `We're working on: ${Q.r.question} (${Q.r.topic}).${Q.sd ? ` It is a Sudoku. Grid now (81 chars, 0 = blank): ${Q.sd.cur.join('')}. Full solution: ${(Q.sd.sol || []).join('')}. Rows/columns are numbered 1–9 from the top-left.` : ''} Steps so far: ${JSON.stringify(Q.r.steps.map(s => s.work))}. Chat so far: ${JSON.stringify(Q.chat.slice(0, -1))}. New question: "${text}". Answer in under 120 words.${lock} JSON: {"answer":""}` }], { temp: .3 });
     Q.chat.push({ a: r.answer || '' }); } catch (e) { Q.chat.push({ a: ST.errMsg(e) }); }
   busy = ''; render();

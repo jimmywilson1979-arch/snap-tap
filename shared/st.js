@@ -44,14 +44,15 @@ function parseJSON(txt) {
 /* parts: array of Gemini parts. opts: {temp, search} – search uses Google Search and returns _sources */
 /* think: how hard Gemini 3 models think before answering. 'low' is much faster; 'medium' for maths and marking. */
 let NO_THINK_CFG = false;
-ST.gemini = async (system, parts, { temp = 0.2, search = false, think = 'low', timeout = 90000 } = {}) => {
+/* code: let Gemini write and run Python (returns plain text, so use raw). raw: return the text instead of parsed JSON. */
+ST.gemini = async (system, parts, { temp = 0.2, search = false, think = 'low', timeout = 90000, code = false, raw = false } = {}) => {
   const key = ST.keyInfo().key; if (!key) throw new Error('NOKEY');
   if (!navigator.onLine) throw new Error("You're offline – this needs signal.");
   const tried = new Set(); let model = set.model || DEFAULT_MODEL, lastErr = '';
   for (let attempt = 0; attempt < 7; attempt++) {
     tried.add(model);
     const body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts }], generationConfig: { temperature: temp } };
-    if (search) body.tools = [{ google_search: {} }]; else body.generationConfig.responseMimeType = 'application/json';
+    if (search) body.tools = [{ google_search: {} }]; else if (code) body.tools = [{ code_execution: {} }]; else if (!raw) body.generationConfig.responseMimeType = 'application/json';
     if (think && !NO_THINK_CFG) body.generationConfig.thinkingConfig = { thinkingLevel: think };
     let res; const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), timeout);
     try { res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body), signal: ctl.signal }); }
@@ -62,6 +63,7 @@ ST.gemini = async (system, parts, { temp = 0.2, search = false, think = 'low', t
       const txt = ps.filter(p => !p.thought).map(p => p.text || '').join('').trim();
       if (!txt) { lastErr = 'Empty reply from Gemini.'; continue; }
       if (model !== set.model) { set.model = model; ST.saveSet(); }
+      if (raw) return txt;
       const out = parseJSON(txt);
       if (search && out && typeof out === 'object') { const gm = c.groundingMetadata || {}; out._sources = (gm.groundingChunks || []).map(g => g.web).filter(Boolean).slice(0, 6); }
       return out;
@@ -70,6 +72,7 @@ ST.gemini = async (system, parts, { temp = 0.2, search = false, think = 'low', t
     if (res.status === 400 && /thinking/i.test(m) && !NO_THINK_CFG) { NO_THINK_CFG = true; tried.delete(model); continue; }
     if ((res.status === 400 && /api key/i.test(m)) || res.status === 401 || res.status === 403) throw new Error('Gemini rejected the key: ' + (m || res.status));
     if (search && res.status === 400 && /tool|search|ground/i.test(m)) throw new Error('SEARCHOFF');
+    if (code && res.status === 400 && /tool|code/i.test(m)) throw new Error('CODEOFF');
     lastErr = res.status === 429 ? "Gemini's free limit was hit. Wait a minute and try again." : res.status >= 500 ? 'Gemini is very busy right now.' : 'Gemini error ' + res.status + (m ? ': ' + m : '');
     if (res.status >= 500 && attempt === 0) { await ST.sleep(1200); tried.delete(model); continue; }
     if (res.status === 429 && attempt < 2) { await ST.sleep(4000); tried.delete(model); continue; }
