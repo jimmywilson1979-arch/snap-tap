@@ -49,6 +49,7 @@
 <input type="file" id="inCam" accept="image/*" capture="environment" class="hide">
 <input type="file" id="inGal" accept="image/*" class="hide">
 <input type="file" id="inBottle" accept="image/*" capture="environment" class="hide">
+<input type="file" id="inBottleGal" accept="image/*" class="hide">
 <script src="../shared/st.js"></script>
 <script>
 {
@@ -175,11 +176,28 @@ function renderResult() {
 function addWine(w, rating, src) {
   const key = String(w.name || '').toLowerCase().trim(); if (!key) return;
   D.wines = D.wines.filter(x => x.name.toLowerCase().trim() !== key);
-  D.wines.unshift({ id: 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: w.name, grape: w.grape || '', region: w.region || '', colour: colourKey(w.colour), style: w.style || '', rating, src, date: new Date().toISOString().slice(0, 10) });
+  D.wines.unshift({ id: 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: w.name, grape: w.grape || '', region: w.region || '', colour: colourKey(w.colour), style: w.style || '', tried: w._err ? Date.now() : 0, rating, src, date: new Date().toISOString().slice(0, 10) });
   refreshProfile();
 }
-async function lookUp(name) { // fill in grape, region and style for a wine he types or snaps
-  try { const r = await ST.gemini(SYS, [{ text: `Wine: ${name}. JSON: {"name":"tidy full name","grape":"","region":"","colour":"red/white/rose/sparkling/other","style":"3–6 words: body, fruit, oak, sweetness"}` }], { temp: 0 }); return Object.assign({ name }, r); } catch (e) { return { name }; }
+const tidy = n => String(n || '').trim().replace(/\s+/g, ' ').replace(/\b([a-z])/g, (m, c) => c.toUpperCase());
+async function lookUp(name) { // fill in grape, region and style for a wine he types or snaps (tries twice)
+  let err = '';
+  for (let k = 0; k < 2; k++) {
+    try { const r = await ST.gemini(SYS, [{ text: `Wine: ${name}. Identify this wine (it may be typed loosely). JSON: {"name":"tidy full name","grape":"main grape(s)","region":"region, country","colour":"red/white/rose/sparkling/other","style":"3–6 words: body, fruit, oak, sweetness"}` }], { temp: 0 });
+      if (r && (r.grape || r.region || r.style)) return Object.assign({ name: tidy(name) }, r, { name: r.name || tidy(name) });
+      err = 'no details came back'; } catch (e) { err = ST.errMsg(e); }
+  }
+  return { name: tidy(name), _err: err };
+}
+let filling = false;
+async function fillMissing() { // quietly look up any wine that's missing its details
+  if (filling || !ST.keyInfo().key || !navigator.onLine) return; filling = true;
+  for (const w of D.wines.filter(w => !w.grape && !w.style && (!w.tried || Date.now() - w.tried > 6e5))) {
+    const r = await lookUp(w.name); const x = D.wines.find(y => y.id === w.id); if (!x) continue;
+    if (r._err) x.tried = Date.now(); else Object.assign(x, { name: r.name, grape: r.grape || '', region: r.region || '', colour: colourKey(r.colour), style: r.style || '' });
+    save(); if (tab === 'mine') render();
+  }
+  filling = false; refreshProfile();
 }
 let profBusy = false;
 async function refreshProfile(force) {
@@ -192,26 +210,27 @@ async function refreshProfile(force) {
 }
 function renderMine() {
   const liked = D.wines.filter(w => w.rating > 0), not = D.wines.filter(w => w.rating < 0), P = D.profile;
-  const row = w => `<div class="mine"><div><b>${esc(w.name)}</b><div class="meta">${esc([w.grape, w.region].filter(Boolean).join(' · '))}${w.style ? ' – ' + esc(w.style) : ''}</div></div>
+  const row = w => `<div class="mine"><div><b>${esc(w.name)}</b><div class="meta">${w.grape || w.style ? esc([w.grape, w.region].filter(Boolean).join(' · ')) + (w.style ? ' – ' + esc(w.style) : '') : filling ? '🔎 Looking up the details…' : 'Details to follow'}</div></div>
     <button data-flip="${esc(w.id)}" title="Change">${w.rating > 0 ? '👎' : '👍'}</button><button data-del="${esc(w.id)}" title="Remove">🗑</button></div>`;
   $('#main').innerHTML = rateCard() + `<div class="card"><h2>Your taste</h2>${profBusy ? '<div class="row"><span class="spin"></span><b>Working it out…</b></div>' : P ? `<p style="margin:0">${esc(P.summary)}</p>
       ${(P.loves || []).length ? `<div style="margin-top:8px">${P.loves.map(t => `<span class="chip">${esc(t)}</span>`).join('')}</div>` : ''}
       ${(P.try_next || []).length ? `<p class="small" style="margin:8px 0 0">🧭 <b>Worth trying:</b> ${P.try_next.map(esc).join(', ')}</p>` : ''}` : `<p class="muted" style="margin:0">Add your Gemini key in Settings and I'll sum up your taste here.</p>`}</div>
     <div class="card"><h2>Add a wine</h2><input id="addName" placeholder="e.g. Trivento Reserve Malbec" value="${esc(adding)}">
-      <div class="row2"><button class="btn" id="addYes">👍 I like it</button><button class="btn ghost" id="addNo">👎 Not for me</button><button class="btn ghost" id="addSnap">📷 Snap a bottle</button></div></div>
+      <div class="row2"><button class="btn" id="addYes">👍 I like it</button><button class="btn ghost" id="addNo">👎 Not for me</button><button class="btn ghost" id="addSnap">📷 Snap a bottle</button><button class="btn ghost" id="addUp">🖼️ Upload a picture</button></div></div>
     <div class="card"><h2>👍 Wines you like (${liked.length})</h2>${liked.map(row).join('') || '<p class="muted">None yet.</p>'}</div>
     <div class="card"><h2>👎 Not for you (${not.length})</h2>${not.map(row).join('') || '<p class="muted" style="margin:0">None yet – thumbs-down a wine and I\'ll steer you away from that style.</p>'}</div>`;
-  const add = async r => { const n = $('#addName').value.trim(); if (!n) return toast('Type a wine name first'); adding = n; busy = 'x'; toast('Looking it up…');
-    const w = await lookUp(n); addWine(w, r, 'typed'); adding = ''; busy = ''; save(); render(); };
-  $('#addYes').onclick = () => add(1); $('#addNo').onclick = () => add(-1); $('#addSnap').onclick = () => $('#inBottle').click();
+  const add = async r => { const n = $('#addName').value.trim(); if (!n) return toast('Type a wine name first'); adding = n; toast('Looking it up…');
+    const w = await lookUp(n); addWine(w, r, 'typed'); adding = ''; save(); render();
+    if (w._err) toast(`Saved – couldn't look up its details (${w._err}). I'll try again later.`); else toast(`Added: ${w.name}`); };
+  $('#addYes').onclick = () => add(1); $('#addNo').onclick = () => add(-1); $('#addSnap').onclick = () => $('#inBottle').click(); $('#addUp').onclick = () => $('#inBottleGal').click();
   document.querySelectorAll('[data-flip]').forEach(b => b.onclick = () => { const w = D.wines.find(x => x.id === b.dataset.flip); if (w) { w.rating = -w.rating; save(); refreshProfile(); render(); } });
   document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '✓?'; return; } D.wines = D.wines.filter(x => x.id !== b.dataset.del); save(); refreshProfile(); render(); });
-  bindRate();
+  bindRate(); fillMissing();
 }
 async function snapBottle(file) { // read a bottle label straight into the list
   let img; try { const im = await ST.loadImg(file); img = ST.shrink(im, 1200, .85); } catch (e) { return toast(e.message); }
   toast('Reading the label…');
-  try { const r = await ST.gemini(SYS, [ST.imgPart(img.b64), { text: 'Read this wine label. JSON: {"name":"producer and wine name","grape":"","region":"","colour":"red/white/rose/sparkling/other","style":"3–6 words"}' }], { temp: 0 });
+  try { const r = await ST.gemini(SYS, [ST.imgPart(img.b64), { text: 'This is a wine bottle, label, or a screenshot of a wine (e.g. from a shop website). Identify the wine. JSON: {"name":"producer and wine name","grape":"main grape(s)","region":"region, country","colour":"red/white/rose/sparkling/other","style":"3–6 words: body, fruit, oak, sweetness"}' }], { temp: 0 });
     if (!r.name) return toast("Couldn't read that label");
     $('#addName') && ($('#addName').value = r.name); adding = r.name; R0 = r; toast(`Read: ${r.name} – now tap 👍 or 👎`);
     const yes = $('#addYes'), no = $('#addNo');
@@ -231,8 +250,9 @@ function renderSettings() {
 }
 const onPick = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) match(f, null); };
 $('#inCam').onchange = onPick; $('#inGal').onchange = onPick;
+$('#inBottleGal').onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) snapBottle(f); };
 $('#inBottle').onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) snapBottle(f); };
-show('snap'); refreshProfile();
+show('snap'); refreshProfile(); fillMissing();
 }
 </script>
 </body>
