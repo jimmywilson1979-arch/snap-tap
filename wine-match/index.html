@@ -95,7 +95,8 @@ function renderHome() {
   $('#main').innerHTML = rateCard() + `<div class="card"><h2>What are you after?</h2>
       <div class="chips" id="cols">${Object.entries(COL).map(([k, v]) => `<button data-c="${k}" class="${D.colour === k ? 'on' : ''}">${v}</button>`).join('')}</div>
       <div class="two" style="margin-top:10px"><label class="f">Max per bottle (£)<input id="bud" inputmode="decimal" placeholder="no limit" value="${esc(D.budget)}"></label>
-      <label class="f">Eating?<input id="food" placeholder="e.g. steak, pizza" value="${esc(D.food)}"></label></div></div>
+      <label class="f">What are you eating?<input id="food" placeholder="e.g. steak, pizza" value="${esc(D.food)}"></label></div>
+      <button class="btn ghost full" style="margin-top:10px" id="bPair">🍽 What should I drink with this food?</button></div>
     <div class="card"><p class="muted" style="margin:0 0 10px">Snap a wine list, a shelf, or one bottle. I'll pick the ones nearest to the ${n} wine${n === 1 ? '' : 's'} you like${x ? ` and steer clear of the ${x} you don't` : ''}.</p>
       <div class="btns"><button class="btn" id="bCam">📷 Snap it</button><button class="btn ghost" id="bGal">🖼️ Gallery</button></div>
       ${busy ? `<div class="row" style="margin-top:12px"><span class="spin"></span><b class="bz">${esc(busy)}</b></div>` : ''}</div>
@@ -105,6 +106,7 @@ function renderHome() {
   $('#food').onchange = e => { D.food = e.target.value.trim(); save(); };
   $('#bCam').onclick = () => { keepInputs(); $('#inCam').click(); }; $('#bGal').onclick = () => { keepInputs(); $('#inGal').click(); };
   $('#bType').onclick = () => { keepInputs(); const t = $('#typed').value.trim(); if (t) match(null, t); };
+  $('#bPair').onclick = () => { keepInputs(); if (!D.food) { toast('Type what you\'re eating first'); $('#food').focus(); return; } pairOnly(); };
   bindRate();
 }
 function keepInputs() { const b = $('#bud'), f = $('#food'); if (b) D.budget = b.value.replace(/[^0-9.]/g, ''); if (f) D.food = f.value.trim(); save(); }
@@ -113,11 +115,11 @@ function keepInputs() { const b = $('#bud'), f = $('#food'); if (b) D.budget = b
 async function match(file, typed) {
   let img = null;
   if (file) { try { const im = await ST.loadImg(file); const s = ST.shrink(im, 1600, .85); img = { url: s.url, b64: s.b64 }; } catch (e) { toast(e.message); return; } }
-  R = { img, typed, wines: [], picks: [], busy: true }; sel = -1; showAll = false;
+  R = { img, typed, wines: [], picks: [], busy: true, food: D.food }; sel = -1; showAll = false;
   busy = img ? 'Reading the wines…' : 'Thinking…'; render();
   const want = [D.colour !== 'any' ? `Colour wanted: ${COL[D.colour]}.` : '', D.budget ? `Budget: up to £${D.budget} per bottle (for by-the-glass prices, judge by the glass price).` : '', D.food ? `He's eating: ${D.food} – factor in a good food match.` : ''].filter(Boolean).join(' ');
   const ask = `${tasteText()}\n\n${want || 'No colour, budget or food given.'}\n\n${img ? 'The photo shows a wine list, a shop shelf, or a single bottle. Read EVERY wine you can see.' : 'Wine to check: ' + typed}
-For each wine give: "name" (as written, include producer), "grape", "region", "colour" (red/white/rose/sparkling/other), "vintage" (or ""), "price" (number in £ as shown, or null), "per" ("bottle"/"glass"/"carafe"/""), "style" (3–6 words: body, fruit, oak, sweetness), "match" (0–100: how likely James is to enjoy it, judged against his likes AND dislikes), "why" (one short line, referring to his wines by name where it helps), "similar_to" (the name of his wine it is closest to, or ""), "shop_price" (typical UK shop price in £ for a bottle if you know this wine, else null), "box_2d" ([ymin,xmin,ymax,xmax] 0–1000 around that wine's line or bottle in the photo; omit if typed).
+For each wine give: "name" (as written, include producer), "grape", "region", "colour" (red/white/rose/sparkling/other), "vintage" (or ""), "price" (number in £ as shown, or null), "per" ("bottle"/"glass"/"carafe"/""), "style" (3–6 words: body, fruit, oak, sweetness), "match" (0–100: how likely James is to enjoy it, judged against his likes AND dislikes), "why" (one short line, referring to his wines by name where it helps), "similar_to" (the name of his wine it is closest to, or ""), "shop_price" (typical UK shop price in £ for a bottle if you know this wine, else null),${D.food ? ` "pairing" (one short line on how it goes with ${D.food} – honest if it doesn't),` : ''} "box_2d" ([ymin,xmin,ymax,xmax] 0–1000 around that wine's line or bottle in the photo; omit if typed).
 Then: "kind" ("list"/"shelf"/"bottle"/"typed"), "picks" (indexes of the best 3 for him that fit the colour/budget/food, best first; fewer if fewer fit), "adventurous" (index of one wine of a different style he'd probably enjoy, or null), "advice" (one or two friendly lines – e.g. which to choose and why, or that nothing here suits him and what to ask for instead).
 JSON: {"wines":[...],"kind":"","picks":[],"adventurous":null,"advice":""}`;
   try {
@@ -138,8 +140,8 @@ const valueTag = w => {
 function pickHTML(i, label, top) {
   const w = R.wines[i]; if (!w) return '';
   return `<div class="pick ${top ? 'top' : ''}" data-w="${i}"><span class="pct ${cls(w.match)}">${Math.round(w.match)}%</span><div class="small muted">${label}</div><h3>${esc(w.name)}${w.vintage ? ' ' + esc(w.vintage) : ''}</h3>
-    <div class="meta">${esc([w.grape, w.region].filter(Boolean).join(' · '))}${w.price ? ` · <b style="color:var(--ink)">${money(w.price)}</b>${w.per && w.per !== 'bottle' ? ' a ' + esc(w.per) : ''}` : ''}</div>
-    <div style="margin-top:6px">${esc(w.why || '')}</div>${w.similar_to ? `<div class="meta">Nearest to your ${esc(w.similar_to)}</div>` : ''}${valueTag(w)}
+    <div class="meta">${esc([w.grape, w.region].filter(Boolean).join(' · '))}${w.price ? ` · <b style="color:var(--ink)">${R.kind === 'pairing' ? 'about ' : ''}${money(w.price)}</b>${w.per && w.per !== 'bottle' ? ' a ' + esc(w.per) : ''}` : ''}</div>
+    <div style="margin-top:6px">${esc(w.why || '')}</div>${w.pairing ? `<div style="margin-top:4px">🍽 <b>With ${esc(R.food || 'your food')}:</b> ${esc(w.pairing)}</div>` : ''}${w.similar_to ? `<div class="meta">Nearest to your ${esc(w.similar_to)}</div>` : ''}${w.where ? `<div class="meta">🛒 ${esc(w.where)}</div>` : ''}${valueTag(w)}
     <div class="row2"><button class="btn sm" data-have="${i}">🍷 I'm having this</button>${R.kind === 'bottle' || R.kind === 'typed' ? `<button class="btn ghost sm" data-like="${i}">👍 I like it</button><button class="btn ghost sm" data-nope="${i}">👎 Not for me</button>` : ''}</div></div>`;
 }
 function renderResult() {
@@ -154,12 +156,12 @@ function renderResult() {
     const w = R.wines[0];
     h += `<div class="card" style="text-align:center"><div class="small muted">Will you like it?</div><div class="big ${'pct ' + cls(w.match)}" style="float:none;margin:6px 0">${Math.round(w.match)}%</div><div>${esc(w.match >= 75 ? 'Very likely – right up your street.' : w.match >= 50 ? 'Probably – worth a try.' : 'Probably not your style.')}</div></div>` + pickHTML(0, 'This wine', true);
   } else {
-    h += `<div class="card"><h2>Best for you</h2>${R.advice ? `<p style="margin:0 0 4px">${esc(R.advice)}</p>` : ''}${R.picks.map((i, k) => pickHTML(i, ['🥇 Top match', '🥈 Second choice', '🥉 Third choice'][k], k === 0)).join('') || '<p class="muted">Nothing here really fits what you asked for.</p>'}
+    h += `<div class="card"><h2>${R.kind === 'pairing' ? `🍽 Best with ${esc(R.food)}` : 'Best for you'}</h2>${R.advice ? `<p style="margin:0 0 4px">${esc(R.advice)}</p>` : ''}${R.picks.map((i, k) => pickHTML(i, ['🥇 Top match', '🥈 Second choice', '🥉 Third choice'][k], k === 0)).join('') || '<p class="muted">Nothing here really fits what you asked for.</p>'}
       ${R.adv != null ? pickHTML(R.adv, '🧭 Try something new', false) : ''}</div>`;
     const ok = w => (D.colour === 'any' || colourKey(w.colour) === D.colour);
-    h += `<div class="card"><details><summary><b>All ${R.wines.length} wines, best match first</b></summary><div style="margin-top:8px">${order.map(i => { const w = R.wines[i]; return `<div class="wl" data-w="${i}" style="${ok(w) ? '' : 'opacity:.5'}"><span class="dot ${colourKey(w.colour)}"></span><span class="n">${esc(w.name)}</span><span class="pct ${cls(w.match)}" style="font-size:16px">${Math.round(w.match)}%</span><span class="s">${esc([w.grape, w.price ? money(w.price) + (w.per && w.per !== 'bottle' ? '/' + w.per : '') : ''].filter(Boolean).join(' · '))}</span></div>`; }).join('')}</div></details></div>`;
+    if (R.kind !== 'pairing') h += `<div class="card"><details><summary><b>All ${R.wines.length} wines, best match first</b></summary><div style="margin-top:8px">${order.map(i => { const w = R.wines[i]; return `<div class="wl" data-w="${i}" style="${ok(w) ? '' : 'opacity:.5'}"><span class="dot ${colourKey(w.colour)}"></span><span class="n">${esc(w.name)}</span><span class="pct ${cls(w.match)}" style="font-size:16px">${Math.round(w.match)}%</span><span class="s">${esc([w.grape, w.price ? money(w.price) + (w.per && w.per !== 'bottle' ? '/' + w.per : '') : ''].filter(Boolean).join(' · '))}</span></div>`; }).join('')}</div></details></div>`;
   }
-  h += `<button class="btn ghost full" id="bNew" style="margin-top:4px">📷 Snap another</button>`;
+  h += `<button class="btn ghost full" id="bNew" style="margin-top:4px">${R.kind === 'pairing' ? '← Back' : '📷 Snap another'}</button>`;
   $('#main').innerHTML = h;
   document.querySelectorAll('#stPic .tag').forEach((t, k) => { const w = R.wines[objs[k].i]; t.classList.add(cls(w.match)); });
   if (R.img) ST.bindPhoto(k => { sel = objs[k].i === sel ? -1 : objs[k].i; render(); const el = document.querySelector(`.pick[data-w="${sel}"]`); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, null);
@@ -170,6 +172,21 @@ function renderResult() {
   if ($('#bAll')) $('#bAll').onclick = () => { showAll = !showAll; render(); };
   $('#bNew').onclick = () => { R = null; sel = -1; render(); window.scrollTo(0, 0); };
   bindRate();
+}
+
+async function pairOnly() {
+  R = { img: null, typed: null, wines: [], picks: [], busy: true, food: D.food, kind: 'pairing' }; sel = -1; busy = `Finding wines for ${D.food}…`; render();
+  const ask = `${tasteText()}\n\nJames is eating: ${D.food}.${D.colour !== 'any' ? ` He wants ${COL[D.colour]}.` : ''}${D.budget ? ` Budget: up to £${D.budget} a bottle.` : ''}
+Suggest the 3 best wines for this meal that ALSO suit his taste, as real bottles that are easy to buy in UK supermarkets (Tesco, Sainsbury's, Asda, Morrisons, Waitrose, Aldi, Lidl, M&S) – best first. One may be a safe favourite style, at least one should be something new for him.
+For each: "name" (real bottle, producer + wine), "grape", "region", "colour", "price" (typical UK shop price £), "per":"bottle", "style" (3–6 words), "match" (0–100 for him AND the food), "why" (why it suits his taste, naming his wines where it helps), "pairing" (one line on why it works with ${D.food}), "similar_to" (his nearest wine or ""), "where" (which shops usually stock it), "shop_price": null.
+Also "advice": one or two lines – the general rule for pairing with ${D.food} (e.g. which style and why), so he learns it.
+JSON: {"wines":[...],"advice":""}`;
+  try { const r = await ST.gemini(SYS, [{ text: ask }], { temp: .3, timeout: 90000 });
+    if (!R || R.kind !== 'pairing') return;
+    Object.assign(R, { busy: false, wines: (r.wines || []).filter(w => w && w.name), advice: r.advice || '' }); R.picks = R.wines.map((w, i) => i).slice(0, 3); R.adv = null;
+    if (!R.wines.length) { toast('No suggestions came back – try again.'); R = null; }
+  } catch (e) { toast(ST.errMsg(e)); R = null; }
+  busy = ''; render();
 }
 
 /* ---------- my wines ---------- */
