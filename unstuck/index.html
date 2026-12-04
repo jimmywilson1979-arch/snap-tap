@@ -41,12 +41,13 @@
 .ct small{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:600 10px system-ui;opacity:.7;margin-top:2px}.ct.n{background:var(--card2);color:var(--muted)}.ct.L{background:var(--accent);color:var(--accent-ink)}
 .key{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:5px;margin-top:8px}.key div{background:var(--card2);border:1px solid var(--line);border-radius:8px;text-align:center;padding:4px 0;font:700 16px system-ui;cursor:pointer}
 .key div small{display:block;font:500 11px system-ui;color:var(--muted)}.key .u{border-color:#8a6a1a}.key .k{border-color:var(--accent)}
+.homeBtn{margin-left:auto;display:flex;align-items:center;gap:6px;background:var(--card2);border:1px solid var(--line);color:var(--ink);border-radius:99px;padding:7px 12px;font:600 14px system-ui;cursor:pointer;min-height:38px}
 .seg button{border:1px solid var(--line);background:var(--card2);color:var(--ink);border-radius:10px;min-height:46px;font:600 15px system-ui;cursor:pointer}
 .seg button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 </style>
 </head>
 <body>
-<header><img src="icon-192.png" alt=""><h1>Unstuck</h1><div class="sub" id="hdr"></div></header>
+<header><img src="icon-192.png" alt="" id="hLogo" style="cursor:pointer"><h1 id="hTitle" style="cursor:pointer">Unstuck</h1><button id="hdr" class="homeBtn" aria-label="Home – switch person"></button></header>
 <main id="main"></main>
 <nav>
   <button data-tab="home" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Snap</button>
@@ -96,9 +97,11 @@ const sys = () => GEN()
 
 /* ---------- screens ---------- */
 function show(t) { tab = t; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
+const goHome = () => { Q = null; busy = ''; show('home'); };
+['#hdr', '#hLogo', '#hTitle'].forEach(id => $(id).onclick = goHome);
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => { if (b.dataset.tab === 'home' && tab === 'home') Q = null; show(b.dataset.tab); });
 let busyT0 = 0; setInterval(() => { if (!busy) { busyT0 = 0; return; } if (!busyT0) busyT0 = Date.now(); const s = Math.round((Date.now() - busyT0) / 1000); document.querySelectorAll('.busy span:last-child, .row b').forEach(el => { if (el.textContent.startsWith(busy)) el.textContent = busy + (s > 3 ? ` ${s}s` : ''); }); }, 1000);
-function render() { $('#hdr').textContent = PEOPLE[D.who].name; ({ home: Q ? renderQ : renderHome, log: renderLog, brain: renderBrain, settings: renderSettings })[tab](); math($('#main')); }
+function render() { $('#hdr').innerHTML = `🏠 ${esc(PEOPLE[D.who].name)} <span style="color:var(--muted);font-size:11px">▼</span>`; ({ home: Q ? renderQ : renderHome, log: renderLog, brain: renderBrain, settings: renderSettings })[tab](); math($('#main')); }
 function renderHome() {
   $('#main').innerHTML = `<div class="who">${Object.entries(PEOPLE).map(([k, p]) => `<button data-who="${k}" class="${D.who === k ? 'on' : ''}">${p.name}<small>${p.sub}</small></button>`).join('')}</div>
     <div class="card"><div class="seg"><button data-m="stuck" class="${mode === 'stuck' ? 'on' : ''}">🧩 I'm stuck</button><button data-m="check" class="${mode === 'check' ? 'on' : ''}">✍️ ${GEN() ? 'Check my working' : 'Mark my work'}</button></div>
@@ -120,23 +123,27 @@ async function start(file, typed) {
   if (file) { try { const im = await ST.loadImg(file); const s = ST.shrink(im, 1280, .85); img = { url: s.url, b64: s.b64, canvas: s.canvas }; } catch (e) { toast(e.message); return; } }
   Q = { id: 'q' + Date.now().toString(36), who: D.who, mode, date: new Date().toISOString(), img, typed, r: null, open: 0, unlocked: D.who !== 'harry', chat: [], marks: null, tries: [], feats: [], sel: -1 };
   busy = mode === 'check' ? 'Marking…' : 'Reading the question…'; show('home'); render();
-  try { mode === 'check' ? await mark() : await solve(); logIt();
-    if (Q && Q.mode === 'stuck' && !Q.sd && !Q.cy && !Q.cyInfo && Q.r && (Q.r.confidence !== 'high' || Q.cyFail)) { busy = 'Thinking harder…'; render(); try { await deep(); logIt(); } catch (e) { toast('Deeper check failed: ' + ST.errMsg(e)); } }
-  } catch (e) { toast(ST.errMsg(e)); Q = null; }
-  busy = ''; render();
+  const q = Q; // if you go home (or start another question) while this one is working, its answer is dropped
+  try { mode === 'check' ? await mark() : await solve(); if (Q !== q) return; logIt();
+    if (Q.mode === 'stuck' && !Q.sd && !Q.cy && !Q.cyInfo && Q.r && (Q.r.confidence !== 'high' || Q.cyFail)) { busy = 'Thinking harder…'; render(); try { await deep(); if (Q !== q) return; logIt(); } catch (e) { if (Q === q) toast('Deeper check failed: ' + ST.errMsg(e)); } }
+  } catch (e) { if (Q !== q) return; toast(ST.errMsg(e)); Q = null; }
+  if (Q !== q && Q !== null) return; busy = ''; render();
 }
+const STALE = q0 => { if (Q !== q0) throw new Error('stale'); };
 async function solve() {
+  const q0 = Q;
   const parts = Q.img ? [ST.imgPart(Q.img.b64)] : [];
   const r = await ST.gemini(sys(), parts.concat({ text: `${Q.typed ? 'Problem: ' + Q.typed : 'The photo shows the problem (possibly several – if so, use the one that is circled/marked, or the first unanswered one).'}
 Solve it. ${MUST}${B.context(Q.typed)}
 Give: ${FIELDS()}.
 JSON: {...}` }), { temp: .1, think: 'medium' });
-  Q.r = r; Q.feats = (r.features || []).filter(f => Array.isArray(f.box_2d) && f.label); B.used(r.used_lessons); famous(r.famous);
+  STALE(q0); Q.r = r; Q.feats = (r.features || []).filter(f => Array.isArray(f.box_2d) && f.label); B.used(r.used_lessons); famous(r.famous);
   const g = SD.parse(r.sudoku); if (g) { Q.sd = { g, cur: g.slice(), sol: SD.solve(g), hint: null, last: null, all: false }; Q.feats = []; return; }
   if (await CY.setup(r)) { Q.feats = []; return; }
   verify();
 }
 async function deep() {
+  const q0 = Q;
   // second, much harder attempt: high thinking + Gemini can write and run Python (brute-force ciphers, test rules, check sums)
   const parts = Q.img ? [ST.imgPart(Q.img.b64)] : [];
   const ask = `${Q.typed ? 'Problem: ' + Q.typed : 'The photo shows the problem.'}
@@ -146,7 +153,7 @@ Solve the problem COMPLETELY yourself and get the concrete final answer. ${MUST}
   try { txt = await ST.gemini(sys(), parts.concat({ text: ask }), { temp: .2, think: 'high', code: true, raw: true, timeout: 180000 }); }
   catch (e) { if (e.message !== 'CODEOFF') throw e; txt = await ST.gemini(sys(), parts.concat({ text: ask }), { temp: .2, think: 'high', raw: true, timeout: 180000 }); }
   const r = await ST.gemini(sys(), [{ text: `Here is a full worked solution:\n${txt}\n\nRewrite it as JSON with these fields – keep its real answer and deductions, don't invent new ones, and use "features": []. Give: ${FIELDS()}.\nJSON: {...}` }], { temp: 0 });
-  Q.r = Object.assign({}, r, { features: Q.r.features }); Q.deep = true; B.used(r.used_lessons); Q.verified = null; Q.open = 0;
+  STALE(q0); Q.r = Object.assign({}, r, { features: Q.r.features }); Q.deep = true; B.used(r.used_lessons); Q.verified = null; Q.open = 0;
   const g = SD.parse(r.sudoku); if (g) { Q.sd = { g, cur: g.slice(), sol: SD.solve(g), hint: null, last: null, all: false }; return; }
   if (await CY.setup(r)) return;
   verify();
@@ -237,11 +244,12 @@ async function practice() {
 
 /* ---------- Mark my work ---------- */
 async function mark() {
+  const q0 = Q;
   const parts = Q.img ? [ST.imgPart(Q.img.b64)] : [];
   const r = await ST.gemini(sys(), parts.concat({ text: `${Q.typed ? 'Question and working: ' + Q.typed : 'The photo shows a question and the student\'s working.'}
 ${GEN() ? 'Check it like a careful expert reviewer (this is real life, not an exam – no exam talk). "marks" = number of steps that are right, "out_of" = total steps.' : `Mark it like a ${D.board} GCSE examiner.`} Give: "subject", "topic", "question" (as read), "plain" (what the question is asking, in plain everyday words, 1–2 sentences), "marks" (awarded), "out_of" (best estimate of marks available), "lines": array of {"verdict":"correct"|"error"|"missing","note":"short comment","box_2d":[ymin,xmin,ymax,xmax] 0–1000} for each line/step of the working (and where a missing step should be), "first_error" ("" or what went wrong first, WITHOUT giving the corrected answer), "fix_hint" (a hint to fix it), "praise" (one specific thing done well), "answer" (the correct final answer, LaTeX – shown only if unlocked), "exam_tip" (${GEN() ? 'a practical tip' : 'an exam tip'}).
 JSON: {...}` }), { temp: .1, think: 'medium' });
-  Q.r = r; Q.marks = { lines: (r.lines || []).filter(l => Array.isArray(l.box_2d)) };
+  STALE(q0); Q.r = r; Q.marks = { lines: (r.lines || []).filter(l => Array.isArray(l.box_2d)) };
 }
 function renderMarks(h) {
   const q = Q, r = q.r, pct = r.out_of ? r.marks / r.out_of : 0;
