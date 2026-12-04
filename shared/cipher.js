@@ -6,19 +6,29 @@
   // apostrophe words: common contractions plus possessives ("dog's"); in codes the apostrophe is number 0
   const CONTR = "i'm i'll i'd i've you're you'll you'd you've he's he'll he'd she's she'll she'd it's it'll it'd we're we'll we'd we've they're they'll they'd they've that's that'll that'd there's there'll here's what's what'll who's who'll who'd where's how's let's isn't aren't wasn't weren't don't doesn't didn't won't wouldn't can't couldn't shouldn't mustn't hasn't haven't hadn't needn't ain't o'clock y'all one's everyone's nobody's somebody's".split(' ');
   function index(list) {
-    WORDS = list.filter(Boolean); RANK = new Map(WORDS.map((w, i) => [w, i]));
+    WORDS = list.filter(w => w && (w.length > 1 || w === 'a' || w === 'i')); RANK = new Map(WORDS.map((w, i) => [w, i]));
     const extra = []; CONTR.forEach((w, i) => { if (!RANK.has(w)) { RANK.set(w, 150 + i * 8); extra.push(w); } });
     WORDS.slice(0, 15000).forEach((w, i) => { if (w.length > 1 && !/s$/.test(w)) { const p = w + "'s"; if (!RANK.has(p)) { RANK.set(p, Math.round(i * 1.6) + 300); extra.push(p); } } });
     BYPAT = new Map();
     for (const w of WORDS.concat(extra).sort((a, b) => RANK.get(a) - RANK.get(b))) { const k = pat(w); if (!BYPAT.has(k)) BYPAT.set(k, []); BYPAT.get(k).push(w); }
   }
   // turn coded text into number-words: each different letter/symbol gets its own number, apostrophes become 0
+  // turn coded text into number-words. Letters A–Z keep their own number (A=1); any other symbol, or a {named-symbol}
+  // from the photo reader, gets its own number from 30 up. Apostrophes become 0. Spaced-out codes with no word gaps become one run.
   function fromText(t) {
-    const map = new Map(), words = [];
-    String(t || '').toUpperCase().replace(/[’‘`´]/g, "'").split(/[\s\/|]+/).forEach(tok => {
-      const w = []; for (const ch of tok.replace(/^'+|'+$/g, '')) { if (ch === "'") { w.push(0); continue; } if (!/[A-Z0-9]/.test(ch)) continue; if (!map.has(ch)) map.set(ch, /[A-Z]/.test(ch) ? ch.charCodeAt(0) - 64 : 30 + map.size); w.push(map.get(ch)); }
-      if (w.some(n => n)) words.push(w); });
-    return words;
+    const map = new Map(), labels = {}, words = [];
+    const num = sym => { if (!map.has(sym)) { const n = /^[A-Z]$/.test(sym) ? sym.charCodeAt(0) - 64 : 30 + map.size; map.set(sym, n); labels[n] = sym.length > 2 ? sym.replace(/[{}]/g, '').toLowerCase().slice(0, 12) : sym; } return map.get(sym); };
+    const text = String(t || '').toUpperCase().replace(/[’‘`´]/g, "'");
+    const toks = text.split(/[\s\/|]+/).filter(Boolean);
+    toks.forEach(tok => {
+      const w = [], parts = tok.replace(/^'+|'+$/g, '').match(/\{[^}]*\}|./gu) || [];
+      parts.forEach(ch => { if (ch === "'") w.push(0); else if (!/^[.,!?;:"()\-–—]$/.test(ch)) w.push(num(ch)); });
+      if (w.some(n => n)) words.push(w);
+    });
+    let out = words;
+    if (words.length >= 5 && words.every(w => w.length === 1)) { out = [words.flat()]; out.nogap = true; }
+    else if (words.length === 1 && words[0].length >= 9) out.nogap = true;
+    out.labels = labels; return out;
   }
   async function load(url) { if (WORDS) return; const t = await (await fetch(url)).text(); index(t.split(/\r?\n/).map(w => w.trim().toLowerCase())); }
   const cost = w => Math.log(RANK.get(w) + 60);
@@ -73,7 +83,8 @@
   function solveLoose(words, known = {}, opts = {}) {
     const r = solve(words, known, opts); if (r || words.length < 3) return r;
     let best = null;
-    words.forEach((w, i) => { if (best && best.cost < 0) return; const rest = words.filter((_, j) => j !== i), t = solve(rest, known, Object.assign({}, opts, { maxNodes: 40000 }));
+    const t0 = Date.now();
+    words.forEach((w, i) => { if (Date.now() - t0 > 2500) return; const rest = words.filter((_, j) => j !== i), t = solve(rest, known, Object.assign({}, opts, { maxNodes: 6000 }));
       if (t && (!best || t.cost < best.cost)) best = Object.assign(t, { skip: i }); });
     if (!best) return null;
     if (best.cost / Math.max(1, words.length - 1) > 7.1) return null; // only junk words fit – it's a bad reading, not a real answer

@@ -38,7 +38,7 @@
 .cy{display:flex;flex-direction:column;align-items:center;gap:6px;margin:10px 0}.cy.text{flex-direction:row;flex-wrap:wrap;justify-content:center;gap:10px}
 .cw{display:flex;gap:3px}.ct{width:34px;height:42px;border-radius:6px;background:#e9c95a;color:#1b1300;display:flex;flex-direction:column;align-items:center;justify-content:center;font:800 18px system-ui;line-height:1}
 .cy.text .ct{width:24px;height:36px;font-size:15px;border-radius:4px}.cy.text .cw{gap:2px}.ct.ap{width:8px;background:none;color:var(--ink)}
-.ct small{font:600 10px system-ui;opacity:.7;margin-top:2px}.ct.n{background:var(--card2);color:var(--muted)}.ct.L{background:var(--accent);color:var(--accent-ink)}
+.ct small{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:600 10px system-ui;opacity:.7;margin-top:2px}.ct.n{background:var(--card2);color:var(--muted)}.ct.L{background:var(--accent);color:var(--accent-ink)}
 .key{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:5px;margin-top:8px}.key div{background:var(--card2);border:1px solid var(--line);border-radius:8px;text-align:center;padding:4px 0;font:700 16px system-ui;cursor:pointer}
 .key div small{display:block;font:500 11px system-ui;color:var(--muted)}.key .u{border-color:#8a6a1a}.key .k{border-color:var(--accent)}
 .seg button{border:1px solid var(--line);background:var(--card2);color:var(--ink);border-radius:10px;min-height:46px;font:600 15px system-ui;cursor:pointer}
@@ -60,7 +60,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/contrib/auto-render.min.js"></script>
 <script src="../shared/st.js"></script>
-<script src="../shared/cipher.js?v=5"></script>
+<script src="../shared/cipher.js?v=7"></script>
 <script>
 {
 const {$, esc, toast} = ST;
@@ -114,14 +114,14 @@ function renderHome() {
 
 /* ---------- I'm stuck ---------- */
 const MUST = `You MUST actually solve it completely and give the concrete final answer (the actual number, words, decoded message, move, value…) – never just describe the method, the kind of rule, or what "would" be done. Work out exactly what kind of problem or puzzle it is and its rules, then solve it. Every step must show a real deduction with the real values from THIS problem. If you genuinely can't be sure, still give your best concrete answer and set confidence to "low".`;
-const FIELDS = () => `"subject", "topic" (e.g. "Quadratics – factorising"), "question" (the question as you read it), "plain" (what the question is really asking, in plain everyday words${GEN() ? '' : ' a 15-year-old would use'} – 1 or 2 short sentences, no jargon), "given" (what information you're given, short), "find" (what you need to work out, short), "steps": array of 2–7 steps, each {"hint": a nudge that helps without giving the step away, "work": the working for this step (LaTeX), "why": one line on why this step}, "answer" (final answer with units, LaTeX), "check" (a quick way to check the answer), "learn" (teach the method: 2–4 short sentences on the general technique behind this, how to spot when to use it and how to do similar ones yourself), "exam_tip" (${GEN() ? 'one practical tip: a rule of thumb, a common mistake or what to watch out for in real life' : 'one exam technique tip: marks, common mistakes, what to show'}), "confidence" ("high"/"medium"/"low"), "cipher" (ONLY if it is a code where letters, numbers or symbols stand for other letters – a cryptogram, number cipher, letter-swap code, CYPHR-style puzzle: {"layout":"rows" if each row is its own word (e.g. a pyramid) else "text", "words": [[the numbers of each word, in reading order]] – ONLY for codes written in numbers, "text": "the coded text copied EXACTLY as shown, every letter and apostrophe, words separated by spaces" – ONLY for codes written in letters or symbols, "known": {"coded number or letter":"plain letter"} for any letters already revealed}. Do NOT try to decode it yourself here – just copy it accurately. Otherwise null), "sudoku" (ONLY if the problem is a Sudoku: the grid as exactly 81 characters, row by row from the top-left, a digit for every filled square and 0 for every blank – read every row very carefully; otherwise ""), "used_lessons" (the ids of any notebook lessons you actually used, else []), "features" (up to 4 {"label":"1–3 words","note":"what this bit of the question tells you","box_2d":[ymin,xmin,ymax,xmax] 0–1000} for key information in the photo; [] if typed)`;
+const FIELDS = () => `"subject", "topic" (e.g. "Quadratics – factorising"), "question" (the question as you read it), "plain" (what the question is really asking, in plain everyday words${GEN() ? '' : ' a 15-year-old would use'} – 1 or 2 short sentences, no jargon), "given" (what information you're given, short), "find" (what you need to work out, short), "steps": array of 2–7 steps, each {"hint": a nudge that helps without giving the step away, "work": the working for this step (LaTeX), "why": one line on why this step}, "answer" (final answer with units, LaTeX), "check" (a quick way to check the answer), "learn" (teach the method: 2–4 short sentences on the general technique behind this, how to spot when to use it and how to do similar ones yourself), "exam_tip" (${GEN() ? 'one practical tip: a rule of thumb, a common mistake or what to watch out for in real life' : 'one exam technique tip: marks, common mistakes, what to show'}), "confidence" ("high"/"medium"/"low"), "cipher" (ONLY if it is a code where letters, numbers or symbols stand for other letters – a cryptogram, number cipher, letter-swap code, CYPHR-style puzzle: {"layout":"rows" if each row is its own word (e.g. a pyramid) else "text", "words": [[the numbers of each word, in reading order]] – ONLY for codes written in numbers, "text": "the coded text copied EXACTLY as shown, every letter and apostrophe, words separated by spaces; write any symbol that isn't a normal letter as {short-name}, using the SAME name every time that symbol appears (e.g. {circle-cross}, {dot}); if there are no gaps between words, write the symbols with no spaces" – ONLY for codes written in letters or symbols, "known": {"coded number or letter":"plain letter"} for any letters already revealed}. Do NOT try to decode it yourself here – just copy it accurately. Otherwise null), "sudoku" (ONLY if the problem is a Sudoku: the grid as exactly 81 characters, row by row from the top-left, a digit for every filled square and 0 for every blank – read every row very carefully; otherwise ""), "famous" (if this is a well-known puzzle, code, riddle or problem – e.g. a historic cipher, a famous brain-teaser – its usual name, else ""), "used_lessons" (the ids of any notebook lessons you actually used, else []), "features" (up to 4 {"label":"1–3 words","note":"what this bit of the question tells you","box_2d":[ymin,xmin,ymax,xmax] 0–1000} for key information in the photo; [] if typed)`;
 async function start(file, typed) {
   let img = null;
   if (file) { try { const im = await ST.loadImg(file); const s = ST.shrink(im, 1280, .85); img = { url: s.url, b64: s.b64, canvas: s.canvas }; } catch (e) { toast(e.message); return; } }
   Q = { id: 'q' + Date.now().toString(36), who: D.who, mode, date: new Date().toISOString(), img, typed, r: null, open: 0, unlocked: D.who !== 'harry', chat: [], marks: null, tries: [], feats: [], sel: -1 };
   busy = mode === 'check' ? 'Marking…' : 'Reading the question…'; show('home'); render();
   try { mode === 'check' ? await mark() : await solve(); logIt();
-    if (Q && Q.mode === 'stuck' && !Q.sd && !Q.cy && Q.r && (Q.r.confidence !== 'high' || Q.cyFail)) { busy = 'Thinking harder…'; render(); try { await deep(); logIt(); } catch (e) { toast('Deeper check failed: ' + ST.errMsg(e)); } }
+    if (Q && Q.mode === 'stuck' && !Q.sd && !Q.cy && !Q.cyInfo && Q.r && (Q.r.confidence !== 'high' || Q.cyFail)) { busy = 'Thinking harder…'; render(); try { await deep(); logIt(); } catch (e) { toast('Deeper check failed: ' + ST.errMsg(e)); } }
   } catch (e) { toast(ST.errMsg(e)); Q = null; }
   busy = ''; render();
 }
@@ -131,7 +131,7 @@ async function solve() {
 Solve it. ${MUST}${B.context(Q.typed)}
 Give: ${FIELDS()}.
 JSON: {...}` }), { temp: .1, think: 'medium' });
-  Q.r = r; Q.feats = (r.features || []).filter(f => Array.isArray(f.box_2d) && f.label); B.used(r.used_lessons);
+  Q.r = r; Q.feats = (r.features || []).filter(f => Array.isArray(f.box_2d) && f.label); B.used(r.used_lessons); famous(r.famous);
   const g = SD.parse(r.sudoku); if (g) { Q.sd = { g, cur: g.slice(), sol: SD.solve(g), hint: null, last: null, all: false }; Q.feats = []; return; }
   if (await CY.setup(r)) { Q.feats = []; return; }
   verify();
@@ -171,6 +171,8 @@ function renderQ() {
   h += `<div class="card"><div class="small muted">${esc(r.subject)} · ${esc(r.topic)}</div><div style="margin-top:6px">${M(r.question)}</div>
     ${r.plain ? `<div style="margin-top:10px;background:var(--card2);border-radius:10px;padding:10px"><b>🗣️ In plain English:</b> ${M(r.plain)}${r.given || r.find ? `<div class="small" style="margin-top:6px">${r.given ? `<b>You know:</b> ${M(r.given)}<br>` : ''}${r.find ? `<b>You need:</b> ${M(r.find)}` : ''}</div>` : ''}</div>` : ''}
     ${q.cyFail ? '<div style="margin-top:8px"><span class="chip warn">⚠ I couldn\'t read the code clearly enough to crack it</span><div class="small muted" style="margin-top:4px">Try a closer, straighter photo – or type the code into the box on the Snap screen.</div></div>' : ''}${r.confidence === 'low' && !q.sd && !q.cy && !q.cyFail ? '<div style="margin-top:8px"><span class="chip warn">⚠ Not fully sure of this one – ' + (GEN() ? 'double-check it' : 'check with your tutor') + '</span></div>' : ''}</div>`;
+  if (q.cyInfo) h += CY.nogapHTML(q.cyInfo);
+  if (q.fame) h += famousHTML(q.fame);
   if (q.sd) h += sdHTML();
   else if (q.cy) h += CY.html();
   else if ((q.who === 'harry' && !q.unlocked) || q.hintMode) {
@@ -325,16 +327,16 @@ function bindSD() {
 const CY = {
   async copy() { // ask Gemini only to copy the code out exactly (no decoding)
     busy = 'Copying out the code…'; render();
-    try { return await ST.gemini('You copy coded puzzles out exactly, character by character. Never decode them.', (Q.img ? [ST.imgPart(Q.img.b64)] : []).concat({ text: `${Q.typed ? 'Coded text: ' + Q.typed : 'The photo shows a coded puzzle.'}\nCopy the code out EXACTLY. JSON: {"layout":"rows" if each row is its own word else "text","words":[[numbers of each word]] only if the code is written in numbers,"text":"the coded text exactly – every letter and apostrophe, words separated by spaces" only if written in letters or symbols,"known":{"coded number or letter":"plain letter"} for letters already revealed}` }), { temp: 0, think: 'medium' }); } catch (e) { return null; }
+    try { return await ST.gemini('You copy coded puzzles out exactly, character by character. Never decode them.', (Q.img ? [ST.imgPart(Q.img.b64)] : []).concat({ text: `${Q.typed ? 'Coded text: ' + Q.typed : 'The photo shows a coded puzzle.'}\nCopy the code out EXACTLY. JSON: {"layout":"rows" if each row is its own word else "text","words":[[numbers of each word]] only if the code is written in numbers,"text":"the coded text exactly – every letter and apostrophe, words separated by spaces; write each symbol that isn't a normal letter as {short-name}, the SAME name each time it appears (e.g. {circle-cross}); no spaces where there are no gaps" only if written in letters or symbols,"known":{"coded number or letter":"plain letter"} for letters already revealed}` }), { temp: 0, think: 'medium' }); } catch (e) { return null; }
   },
   parse(c) {
     if (!c) return null;
     let words = [], letters = false;
-    if (c.text && /[a-z]/i.test(c.text)) { words = Cipher.fromText(c.text); letters = true; }
+    if (c.text && /\S/.test(c.text)) { words = Cipher.fromText(c.text); letters = true; }
     else if (Array.isArray(c.words)) words = c.words.map(w => (Array.isArray(w) ? w : String(w).split(/[\s,]+/)).map(n => parseInt(n, 10)).filter(n => !isNaN(n))).filter(w => w.length);
     if (words.length < 1 || words.flat().filter(Boolean).length < 3) return null;
     const known = {}; Object.entries(c.known || {}).forEach(([n, L]) => { if (!/^[a-z]$/i.test(L)) return; const k = /^\d+$/.test(n) ? +n : /^[a-z]$/i.test(n) ? n.toUpperCase().charCodeAt(0) - 64 : null; if (k) known[k] = L.toLowerCase(); });
-    return { words, known, letters, layout: c.layout === 'rows' ? 'rows' : 'text' };
+    return { words, known, letters, labels: words.labels || {}, nogap: !!words.nogap, layout: c.layout === 'rows' ? 'rows' : 'text' };
   },
   async setup(r) {
     const looks = /crypt|cipher|cypher|substitution|code ?break|secret code/i.test(`${r && r.subject} ${r && r.topic}`);
@@ -342,7 +344,8 @@ const CY = {
     if (!p && !looks) return false;
     if (!p && (Q.img || Q.typed)) { p = CY.parse(await CY.copy()); copied = true; }
     if (!p) return false;
-    try { await Cipher.load('../shared/words.txt?v=5'); } catch (e) { toast('Could not load the word list – check your signal.'); return false; }
+    if (p.nogap) { Q.cyInfo = p; return false; } // no word gaps: show what can be said about it instead
+    try { await Cipher.load('../shared/words.txt?v=6'); } catch (e) { toast('Could not load the word list – check your signal.'); return false; }
     const make = p => { Q.cy = Object.assign(p, { shown: new Set([0, ...Object.keys(p.known).map(Number)]), step: 0, last: null, hint: null, all: false }); CY.run(); return Q.cy.res; };
     if (make(p)) return true;
     if (!copied && (Q.img || Q.typed)) { const p2 = CY.parse(await CY.copy()); if (p2 && make(p2)) return true; }
@@ -350,9 +353,18 @@ const CY = {
   },
   run() { const y = Q.cy; y.res = Cipher.ready() ? Cipher.solveLoose(y.words, y.known, { banned: [...(y.bad || '')] }) : null; y.step = 0; y.last = y.hint = null; },
   name: i => (Q.cy.layout === 'rows' ? 'row ' : 'word ') + (i + 1),
-  lab: n => Q.cy.letters ? String.fromCharCode(64 + n) : n,
+  lab: n => (Q.cy && Q.cy.labels && Q.cy.labels[n]) || (Q.cy && Q.cy.letters ? String.fromCharCode(64 + n) : n),
   nextWord() { const y = Q.cy, o = y.res.order; for (const i of o) if (y.words[i].some(n => !y.shown.has(n))) return i; return -1; },
   pattern(i) { const y = Q.cy; return y.words[i].map(n => y.shown.has(n) ? y.res.key[n].toUpperCase() : '?').join(''); },
+  nogapHTML(p) {
+    const seq = p.words[0], lab = n => p.labels[n] || String.fromCharCode(64 + n), cnt = {};
+    const ab = l => { const parts = l.split('-').filter(Boolean); return (parts.length > 1 ? parts.map(w => w[0]).join('') : l.slice(0, 2)).toLowerCase(); };
+    seq.forEach((n, i) => (cnt[n] = cnt[n] || []).push(i + 1));
+    const reps = Object.entries(cnt).filter(([, v]) => v.length > 1).map(([n, v]) => `<b>${esc(lab(+n))}</b> ×${v.length} (positions ${v.join(', ')})`);
+    return `<div class="card"><h2>The code</h2><div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:center;margin:8px 0">${seq.map((n, i) => `<div class="ct n" style="width:auto;min-width:28px;padding:0 4px;height:44px">${lab(n).length > 2 ? `<span style="color:var(--warn)">${esc(ab(lab(n)))}</span>` : esc(lab(n))}<small>${i + 1}</small></div>`).join('')}</div>
+      <p class="small" style="margin:6px 0">${seq.length} symbols, ${Object.keys(cnt).length} different. ${reps.length ? 'Repeats: ' + reps.join(' · ') + '.' : 'No symbol repeats.'}${Object.values(p.labels).some(l => l.length > 2) ? `<br>Symbols: ${Object.values(p.labels).filter(l => l.length > 2).map(l => `<span style="color:var(--warn)">${esc(ab(l))}</span> = ${esc(l)}`).join(', ')}` : ''}</p>
+      <p class="small" style="margin:6px 0">⚠ There are no gaps between the words, so I can't match it against dictionary words. ${seq.length < 40 ? `With only ${seq.length} symbols, lots of different answers fit the pattern – it's too short to crack with certainty (the workings below are Gemini's best attempt).` : `Long gap-free codes need a statistical cracker, which isn't built yet – the workings below are Gemini's best attempt.`}</p></div>`;
+  },
   html() {
     const y = Q.cy, r = y.res, nums = [...new Set(y.words.flat())].filter(n => n !== 0).sort((a, b) => a - b), all = y.all;
     const letter = n => n === 0 ? "'" : (all || y.shown.has(n)) && r && r.key[n] ? r.key[n].toUpperCase() : '';
@@ -395,6 +407,20 @@ const CY = {
       const shown = new Set([...y.shown].filter(x => !y.res || y.res.sure[x])); CY.run(); y.shown = new Set([0, ...shown, ...Object.keys(y.known).map(Number)]); render(); });
   }
 };
+
+/* ---------- Famous puzzles: look up the real, current status online (Gemini + Google Search) ---------- */
+async function famous(name) {
+  if (!name || !Q || Q.fame) return; const q = Q; q.fame = { name, busy: true };
+  try { const r = await ST.gemini('You are a careful researcher. Use Google Search and report only what sources say.', [{ text: `"${name}" – what is it, and has it been solved? Give the current status, the accepted answer if there is one (say clearly if claimed solutions are disputed), and one line of background. JSON: {"status":"solved"|"unsolved"|"disputed"|"unknown","answer":"accepted answer, or empty if none","summary":"2–3 short sentences"}` }], { search: true, temp: .1 });
+    q.fame = Object.assign({ name }, r); } catch (e) { q.fame = { name, summary: e.message === 'SEARCHOFF' ? "Couldn't search the web with this key." : "Couldn't look it up just now." }; }
+  if (Q === q && tab === 'home' && !busy) render();
+}
+function famousHTML(f) {
+  if (f.busy) return `<div class="card"><div class="row"><span class="spin"></span><b>📚 Looking up "${esc(f.name)}"…</b></div></div>`;
+  const tag = { solved: '<span class="chip">✅ Solved</span>', unsolved: '<span class="chip warn">❓ Never solved</span>', disputed: '<span class="chip warn">⚖️ Claimed answers disputed</span>' }[f.status] || '';
+  return `<div class="card"><b>📚 Known puzzle: ${esc(f.name)}</b> ${tag}${f.answer ? `<div class="ans" style="margin-top:8px">${esc(f.answer)}</div>` : ''}<p class="small" style="margin:8px 0 0">${esc(f.summary || '')}</p>
+    ${(f._sources || []).length ? `<p class="small muted" style="margin:6px 0 0">Sources: ${f._sources.map(s => `<a href="${esc(s.uri)}" target="_blank" rel="noopener" style="color:var(--muted)">${esc(s.title || 'link')}</a>`).join(' · ')}</p>` : ''}</div>`;
+}
 
 /* ---------- The brain: lessons learned from confirmed solves, shared by everyone (Supabase) and kept on the phone for offline ---------- */
 const SUPA = 'https://uqwlmegbelyqtbegxqlz.supabase.co', SKEY = 'sb_publishable_i9u1iKQYfijrIQ60f0bgXQ_4TQsIOV1', BKEY = 'unstuck_brain_v1';
