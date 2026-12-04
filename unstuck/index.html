@@ -11,8 +11,8 @@
 <link rel="stylesheet" href="../shared/st.css">
 <style>
 :root{--bg:#0f1b27;--card:#172636;--card2:#203347;--line:#2e4762;--ink:#eef5fc;--muted:#9fb4cb;--accent:#5ce1a0;--accent-ink:#00301a;--nav:#0a131c;--bad:#ff6b6b;--warn:#ffc857}
-.who{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.who button{border:2px solid var(--line);background:var(--card2);color:var(--ink);border-radius:14px;padding:10px;font:700 16px system-ui;cursor:pointer;min-height:56px}
+.who{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+.who button{border:2px solid var(--line);background:var(--card2);color:var(--ink);border-radius:14px;padding:8px 6px;font:700 15px system-ui;cursor:pointer;min-height:56px}
 .who button.on{border-color:var(--accent);background:#173a2c}
 .who small{display:block;font-weight:500;color:var(--muted);font-size:12px}
 .step{border-left:4px solid var(--line);padding:6px 0 6px 12px;margin:10px 0}
@@ -55,7 +55,8 @@ const {$, esc, toast} = ST;
 const KEY = 'unstuck_v1';
 let D = { who: 'harry', pin: '', board: 'WJEC (Wales)', tier: 'Higher', log: [] }; try { D = Object.assign(D, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(Object.assign({}, D, { log: D.log.slice(0, 120) }))); } catch (e) { D.log = D.log.slice(0, 40); try { localStorage.setItem(KEY, JSON.stringify(D)); } catch (e2) {} } };
-const PEOPLE = { harry: { name: 'Harry', sub: 'Hints first · Year 11 GCSE' }, james: { name: 'James', sub: 'Full workings · anything' } };
+const PEOPLE = { harry: { name: 'Harry', sub: 'Hints first · GCSE' }, james: { name: 'James', sub: 'Homework · full workings' }, general: { name: 'General', sub: 'Anything · straight answers' } };
+const GEN = () => (Q ? Q.who : D.who) === 'general';
 let tab = 'home', mode = 'stuck', Q = null, busy = '';
 /* M(): show text that may contain maths. Proper $…$ maths is rendered later by auto-render;
    bare LaTeX (\text{…} = \pi r^2) is tidied and rendered here so no backslashes ever show. */
@@ -74,7 +75,10 @@ function M(s) {
   } catch (err) { return esc(s); }
 }
 const math = el => { try { renderMathInElement(el, { delimiters: [{ left: '$$', right: '$$', display: true }, { left: '$', right: '$', display: false }, { left: '\\(', right: '\\)', display: false }], throwOnError: false }); } catch (e) {} };
-const sys = () => D.who === 'harry'
+const FMT = `Maths formatting: wrap EVERY bit of maths in $…$ (e.g. Area = $\\pi r^2$), keep ordinary words OUTSIDE the $ signs, and never use \\text{}. British English and units.`;
+const sys = () => GEN()
+  ? `You are a sharp, practical expert helping James, a UK adult (an engineer, interested in money, betting and trading, DIY and cooking), with a real-world problem. This is NOT homework: never mention exams, marks, tutors or GCSE. It could be a bill or quote, a loan or savings figure, betting odds and stakes (Betfair exchange: back, lay, liability, commission), DIY quantities, a recipe to scale or convert, an engineering calculation, a puzzle, a chess position, a sign or text in another language – anything. Give the straight, correct answer first, then clear workings so he could do it himself next time, plus any practical caveats (e.g. buy ~10% extra tiles, check the small print). If there is no single right answer, give your best recommendation and say why. ${FMT}`
+  : D.who === 'harry'
   ? `You are a brilliant, patient UK GCSE tutor helping Harry, a Year 11 student (exam board: ${D.board}, ${D.tier} tier where relevant). Your job is to help him UNDERSTAND and work it out himself: use the methods and vocabulary UK schools and the ${D.board} specification use, mention how marks are usually given, and never be patronising. Maths formatting: wrap EVERY bit of maths in $…$ (e.g. Area = $\\pi r^2$, $\\frac{150}{360}$), keep ordinary words OUTSIDE the $ signs, and never use \\text{}. British English and units.`
   : `You are an expert, friendly tutor explaining to James, a curious adult (an engineer) who wants the answer AND to understand how to do it himself next time. The problem may be homework (UK GCSE, ${D.board}) or anything from everyday life (bills, DIY, money, betting odds, work maths). Maths formatting: wrap EVERY bit of maths in $…$ (e.g. Area = $\\pi r^2$), keep ordinary words OUTSIDE the $ signs, and never use \\text{}. British English and units.`;
 
@@ -85,11 +89,11 @@ let busyT0 = 0; setInterval(() => { if (!busy) { busyT0 = 0; return; } if (!busy
 function render() { $('#hdr').textContent = PEOPLE[D.who].name; ({ home: Q ? renderQ : renderHome, log: renderLog, settings: renderSettings })[tab](); math($('#main')); }
 function renderHome() {
   $('#main').innerHTML = `<div class="who">${Object.entries(PEOPLE).map(([k, p]) => `<button data-who="${k}" class="${D.who === k ? 'on' : ''}">${p.name}<small>${p.sub}</small></button>`).join('')}</div>
-    <div class="card"><div class="seg"><button data-m="stuck" class="${mode === 'stuck' ? 'on' : ''}">🧩 I'm stuck</button><button data-m="check" class="${mode === 'check' ? 'on' : ''}">✍️ Mark my work</button></div>
-    <p class="muted" style="margin:12px 0">${mode === 'stuck' ? (D.who === 'harry' ? 'Snap the question. You get a hint first, then the next step, then the working – only as much as you need.' : 'Snap any problem – homework, a bill, a DIY job, odds – and get the answer with full workings.') : 'Snap the question and the working (one photo if they fit). It marks it like an examiner and circles where it went wrong.'}</p>
+    <div class="card"><div class="seg"><button data-m="stuck" class="${mode === 'stuck' ? 'on' : ''}">🧩 I'm stuck</button><button data-m="check" class="${mode === 'check' ? 'on' : ''}">✍️ ${GEN() ? 'Check my working' : 'Mark my work'}</button></div>
+    <p class="muted" style="margin:12px 0">${GEN() ? (mode === 'stuck' ? 'Snap anything – a bill, odds, a DIY job, a recipe, a puzzle, a chess position, a sign – and get a straight answer with the workings.' : 'Snap your own sums or plan. It checks every line and circles anything that looks wrong.') : mode === 'stuck' ? (D.who === 'harry' ? 'Snap the question. You get a hint first, then the next step, then the working – only as much as you need.' : 'Snap any problem – homework, a bill, a DIY job, odds – and get the answer with full workings.') : 'Snap the question and the working (one photo if they fit). It marks it like an examiner and circles where it went wrong.'}</p>
     <div class="btns"><button class="btn" id="bCam">📷 Snap it</button><button class="btn ghost" id="bGal">🖼️ Gallery</button></div>
     ${busy ? `<div class="row" style="margin-top:12px"><span class="spin"></span><b>${esc(busy)}</b></div>` : ''}</div>
-    <div class="card"><label class="f">Or type it<textarea id="typed" rows="3" placeholder="e.g. Solve 3x² − 5x − 2 = 0" style="min-height:70px"></textarea></label><button class="btn ghost full" style="margin-top:8px" id="bType">Go</button></div>`;
+    <div class="card"><label class="f">Or type it<textarea id="typed" rows="3" placeholder="${GEN() ? 'e.g. Lay £20 at 4.5 – what\'s my liability?' : 'e.g. Solve 3x² − 5x − 2 = 0'}" style="min-height:70px"></textarea></label><button class="btn ghost full" style="margin-top:8px" id="bType">Go</button></div>`;
   document.querySelectorAll('[data-who]').forEach(b => b.onclick = () => { D.who = b.dataset.who; save(); render(); });
   document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; render(); });
   $('#bCam').onclick = () => $('#inCam').click(); $('#bGal').onclick = () => $('#inGal').click();
@@ -100,7 +104,7 @@ function renderHome() {
 async function start(file, typed) {
   let img = null;
   if (file) { try { const im = await ST.loadImg(file); const s = ST.shrink(im, 1280, .85); img = { url: s.url, b64: s.b64, canvas: s.canvas }; } catch (e) { toast(e.message); return; } }
-  Q = { id: 'q' + Date.now().toString(36), who: D.who, mode, date: new Date().toISOString(), img, typed, r: null, open: 0, unlocked: D.who === 'james', chat: [], marks: null, tries: [], feats: [], sel: -1 };
+  Q = { id: 'q' + Date.now().toString(36), who: D.who, mode, date: new Date().toISOString(), img, typed, r: null, open: 0, unlocked: D.who !== 'harry', chat: [], marks: null, tries: [], feats: [], sel: -1 };
   busy = mode === 'check' ? 'Marking…' : 'Reading the question…'; show('home'); render();
   try { mode === 'check' ? await mark() : await solve(); logIt(); } catch (e) { toast(ST.errMsg(e)); Q = null; }
   busy = ''; render();
@@ -108,7 +112,7 @@ async function start(file, typed) {
 async function solve() {
   const parts = Q.img ? [ST.imgPart(Q.img.b64)] : [];
   const r = await ST.gemini(sys(), parts.concat({ text: `${Q.typed ? 'Problem: ' + Q.typed : 'The photo shows the problem (possibly several – if so, use the one that is circled/marked, or the first unanswered one).'}
-Solve it. Give: "subject", "topic" (e.g. "Quadratics – factorising"), "question" (the question as you read it), "plain" (what the question is really asking, in plain everyday words a 15-year-old would use – 1 or 2 short sentences, no jargon), "given" (what information you're given, short), "find" (what you need to work out, short), "steps": array of 2–7 steps, each {"hint": a nudge that helps without giving the step away, "work": the working for this step (LaTeX), "why": one line on why this step}, "answer" (final answer with units, LaTeX), "check" (a quick way to check the answer), "exam_tip" (one exam technique tip: marks, common mistakes, what to show), "confidence" ("high"/"medium"/"low"), "features" (up to 4 {"label":"1–3 words","note":"what this bit of the question tells you","box_2d":[ymin,xmin,ymax,xmax] 0–1000} for key information in the photo; [] if typed).
+Solve it. Give: "subject", "topic" (e.g. "Quadratics – factorising"), "question" (the question as you read it), "plain" (what the question is really asking, in plain everyday words${GEN() ? '' : ' a 15-year-old would use'} – 1 or 2 short sentences, no jargon), "given" (what information you're given, short), "find" (what you need to work out, short), "steps": array of 2–7 steps, each {"hint": a nudge that helps without giving the step away, "work": the working for this step (LaTeX), "why": one line on why this step}, "answer" (final answer with units, LaTeX), "check" (a quick way to check the answer), "exam_tip" (${GEN() ? 'one practical tip: a rule of thumb, a common mistake or what to watch out for in real life' : 'one exam technique tip: marks, common mistakes, what to show'}), "confidence" ("high"/"medium"/"low"), "features" (up to 4 {"label":"1–3 words","note":"what this bit of the question tells you","box_2d":[ymin,xmin,ymax,xmax] 0–1000} for key information in the photo; [] if typed).
 JSON: {...}` }), { temp: .1, think: 'medium' });
   Q.r = r; Q.feats = (r.features || []).filter(f => Array.isArray(f.box_2d) && f.label);
   verify();
@@ -116,7 +120,7 @@ JSON: {...}` }), { temp: .1, think: 'medium' });
 async function verify() {
   // second opinion: Gemini recomputes the answer with real code, so arithmetic slips get caught
   const key = ST.keyInfo().key, model = ST.set.model || 'gemini-3.8-flash';
-  if (!key || !Q.r || !/math|physics|chem|money|finance|odds|life/i.test(Q.r.subject + ' ' + Q.r.topic)) return;
+  if (!key || !Q.r || !/math|physics|chem|money|finance|odds|bet|stake|bill|cost|price|loan|diy|measure|recipe|cook|engineer|life|everyday/i.test(Q.r.subject + ' ' + Q.r.topic)) return;
   try {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({ tools: [{ code_execution: {} }], contents: [{ role: 'user', parts: [{ text: `Question: ${Q.r.question}\nUse Python code to calculate the answer independently. Then on the last line write exactly: FINAL: <answer>. Then on a new line write MATCH: yes or MATCH: no, saying whether your answer agrees with this proposed answer: ${Q.r.answer}` }] }] }) });
@@ -132,7 +136,7 @@ function renderQ() {
   if (q.sel >= 0 && q.feats[q.sel]) h += `<div class="card" style="border-color:var(--accent)"><b>${esc(q.feats[q.sel].label)}</b><div>${M(q.feats[q.sel].note)}</div></div>`;
   h += `<div class="card"><div class="small muted">${esc(r.subject)} · ${esc(r.topic)}</div><div style="margin-top:6px">${M(r.question)}</div>
     ${r.plain ? `<div style="margin-top:10px;background:var(--card2);border-radius:10px;padding:10px"><b>🗣️ In plain English:</b> ${M(r.plain)}${r.given || r.find ? `<div class="small" style="margin-top:6px">${r.given ? `<b>You know:</b> ${M(r.given)}<br>` : ''}${r.find ? `<b>You need:</b> ${M(r.find)}` : ''}</div>` : ''}</div>` : ''}
-    ${r.confidence === 'low' ? '<div style="margin-top:8px"><span class="chip warn">⚠ Not fully sure of this one – check with your tutor</span></div>' : ''}</div>`;
+    ${r.confidence === 'low' ? '<div style="margin-top:8px"><span class="chip warn">⚠ Not fully sure of this one – ' + (GEN() ? 'double-check it' : 'check with your tutor') + '</span></div>' : ''}</div>`;
   if (q.who === 'harry' && !q.unlocked) {
     h += `<div class="card"><h2>Work it out</h2>${r.steps.map((s, i) => i < q.open ? `<div class="step open"><div class="h">💡 ${M(s.hint)}</div>${i < q.open - 1 || q.showWork ? `<div style="margin-top:6px">${M(s.work)}</div><div class="small muted">${M(s.why)}</div>` : ''}</div>` : '').join('')}
       <div class="reveal">${q.open < r.steps.length ? `<button class="btn" id="bHint">💡 ${q.open ? 'Next hint' : 'Give me a hint'}</button>` : ''}${q.open ? `<button class="btn ghost" id="bWork">👀 Show this step's working</button>` : ''}</div>
@@ -145,11 +149,11 @@ function renderQ() {
       ${q.verified ? `<p class="small" style="margin:8px 0 0">${q.verified === 'yes' ? '🧮 Double-checked with a calculation – it agrees.' : `⚠️ A separate calculation got ${esc(q.verifyNote)} – check this one carefully.`}</p>` : ''}
       ${r.check ? `<p class="small" style="margin:8px 0 0"><b>Check it:</b> ${M(r.check)}</p>` : ''}</div>`;
   }
-  if (r.exam_tip) h += `<div class="card"><b>🎯 Exam tip:</b> ${M(r.exam_tip)}</div>`;
+  if (r.exam_tip) h += `<div class="card"><b>${GEN() ? '💡 Handy tip' : '🎯 Exam tip'}:</b> ${M(r.exam_tip)}</div>`;
   h += chatHTML() + `<div class="btns"><button class="btn ghost" id="bPrac">🔁 3 more like this</button><button class="btn ghost" id="bNew">📷 Next question</button></div>${q.prac ? pracHTML() : ''}`;
   $('#main').innerHTML = h; bindQ();
 }
-function chatHTML() { return `<div class="card chat"><h2>Ask about it</h2>${Q.chat.map(m => `<div class="${m.q ? 'q' : 'a'}">${M(m.q || m.a)}</div>`).join('')}<div class="row" style="margin-top:8px"><input id="ask" placeholder="e.g. why do we divide both sides?"><button class="btn" id="bAsk" style="min-width:64px">Ask</button></div></div>`; }
+function chatHTML() { return `<div class="card chat"><h2>Ask about it</h2>${Q.chat.map(m => `<div class="${m.q ? 'q' : 'a'}">${M(m.q || m.a)}</div>`).join('')}<div class="row" style="margin-top:8px"><input id="ask" placeholder="${GEN() ? 'e.g. what if commission is 2%?' : 'e.g. why do we divide both sides?'}"><button class="btn" id="bAsk" style="min-width:64px">Ask</button></div></div>`; }
 function pracHTML() { return `<div class="card"><h2>Practice</h2>${Q.prac.map((p, i) => `<div class="step open"><b>${i + 1}.</b> ${M(p.q)}<details style="margin-top:4px"><summary class="small muted">Answer</summary>${M(p.a)}</details></div>`).join('')}</div>`; }
 function bindQ() {
   const q = Q, b = id => $(id);
@@ -179,7 +183,7 @@ async function ask(text) {
 }
 async function practice() {
   busy = 'Making practice questions…'; render();
-  try { const r = await ST.gemini(sys(), [{ text: `Make 3 new questions on the same skill as: ${Q.r.question} (${Q.r.topic}), getting slightly harder, in GCSE exam style. JSON: {"qs":[{"q":"","a":"short answer"}]}` }], { temp: .7 }); Q.prac = r.qs || []; } catch (e) { toast(ST.errMsg(e)); }
+  try { const r = await ST.gemini(sys(), [{ text: `Make 3 new questions on the same skill as: ${Q.r.question} (${Q.r.topic}), getting slightly harder, ${GEN() ? 'as realistic everyday problems' : 'in GCSE exam style'}. JSON: {"qs":[{"q":"","a":"short answer"}]}` }], { temp: .7 }); Q.prac = r.qs || []; } catch (e) { toast(ST.errMsg(e)); }
   busy = ''; render();
 }
 
@@ -187,7 +191,7 @@ async function practice() {
 async function mark() {
   const parts = Q.img ? [ST.imgPart(Q.img.b64)] : [];
   const r = await ST.gemini(sys(), parts.concat({ text: `${Q.typed ? 'Question and working: ' + Q.typed : 'The photo shows a question and the student\'s working.'}
-Mark it like a ${D.board} GCSE examiner. Give: "subject", "topic", "question" (as read), "plain" (what the question is asking, in plain everyday words, 1–2 sentences), "marks" (awarded), "out_of" (best estimate of marks available), "lines": array of {"verdict":"correct"|"error"|"missing","note":"short comment","box_2d":[ymin,xmin,ymax,xmax] 0–1000} for each line/step of the working (and where a missing step should be), "first_error" ("" or what went wrong first, WITHOUT giving the corrected answer), "fix_hint" (a hint to fix it), "praise" (one specific thing done well), "answer" (the correct final answer, LaTeX – shown only if unlocked), "exam_tip".
+${GEN() ? 'Check it like a careful expert reviewer (this is real life, not an exam – no exam talk). "marks" = number of steps that are right, "out_of" = total steps.' : `Mark it like a ${D.board} GCSE examiner.`} Give: "subject", "topic", "question" (as read), "plain" (what the question is asking, in plain everyday words, 1–2 sentences), "marks" (awarded), "out_of" (best estimate of marks available), "lines": array of {"verdict":"correct"|"error"|"missing","note":"short comment","box_2d":[ymin,xmin,ymax,xmax] 0–1000} for each line/step of the working (and where a missing step should be), "first_error" ("" or what went wrong first, WITHOUT giving the corrected answer), "fix_hint" (a hint to fix it), "praise" (one specific thing done well), "answer" (the correct final answer, LaTeX – shown only if unlocked), "exam_tip" (${GEN() ? 'a practical tip' : 'an exam tip'}).
 JSON: {...}` }), { temp: .1, think: 'medium' });
   Q.r = r; Q.marks = { lines: (r.lines || []).filter(l => Array.isArray(l.box_2d)) };
 }
@@ -195,10 +199,10 @@ function renderMarks(h) {
   const q = Q, r = q.r, pct = r.out_of ? r.marks / r.out_of : 0;
   if (q.sel >= 0 && q.marks.lines[q.sel]) { const l = q.marks.lines[q.sel]; h += `<div class="card" style="border-color:${l.verdict === 'correct' ? 'var(--accent)' : 'var(--bad)'}"><b>${l.verdict === 'correct' ? '✓ Correct' : l.verdict === 'missing' ? '? Missing step' : '✗ Problem here'}</b><div>${M(l.note)}</div></div>`; }
   else if (q.img) h += `<p class="muted small" style="margin:8px 2px">Tap a ✓ or ✗ on the photo to see why.</p>`;
-  h += `<div class="card"><div class="small muted">${esc(r.subject)} · ${esc(r.topic)}</div>${r.plain ? `<div class="small" style="margin:6px 0">🗣️ ${M(r.plain)}</div>` : ''}<div class="score" style="color:${pct >= .8 ? 'var(--accent)' : pct >= .5 ? 'var(--warn)' : 'var(--bad)'}">${r.marks ?? '?'} / ${r.out_of ?? '?'}</div>
+  h += `<div class="card"><div class="small muted">${esc(r.subject)} · ${esc(r.topic)}</div>${r.plain ? `<div class="small" style="margin:6px 0">🗣️ ${M(r.plain)}</div>` : ''}<div class="score" style="color:${pct >= .8 ? 'var(--accent)' : pct >= .5 ? 'var(--warn)' : 'var(--bad)'}">${r.marks ?? '?'} / ${r.out_of ?? '?'}${GEN() ? '<span class="small muted" style="font-size:14px"> steps right</span>' : ''}</div>
     ${r.praise ? `<p style="margin:6px 0">👍 ${esc(r.praise)}</p>` : ''}${r.first_error ? `<p style="margin:6px 0">🔍 <b>Where it went wrong:</b> ${M(r.first_error)}</p>` : ''}${r.fix_hint ? `<p style="margin:6px 0">💡 ${M(r.fix_hint)}</p>` : ''}</div>`;
-  h += q.unlocked || q.who === 'james' ? `<div class="ans">✅ Correct answer: ${M(r.answer)}</div>` : `<div class="lock">🔒 Have another go first – snap the new working to re-mark it<br><div class="btns" style="margin-top:8px"><button class="btn ghost sm" id="bRemark">📷 Re-mark</button><button class="btn ghost sm" id="bUnlock">Parent unlock</button></div></div>`;
-  if (r.exam_tip) h += `<div class="card"><b>🎯 Exam tip:</b> ${M(r.exam_tip)}</div>`;
+  h += q.unlocked || q.who !== 'harry' ? `<div class="ans">✅ Correct answer: ${M(r.answer)}</div>` : `<div class="lock">🔒 Have another go first – snap the new working to re-mark it<br><div class="btns" style="margin-top:8px"><button class="btn ghost sm" id="bRemark">📷 Re-mark</button><button class="btn ghost sm" id="bUnlock">Parent unlock</button></div></div>`;
+  if (r.exam_tip) h += `<div class="card"><b>${GEN() ? '💡 Handy tip' : '🎯 Exam tip'}:</b> ${M(r.exam_tip)}</div>`;
   h += chatHTML() + `<button class="btn ghost full" id="bNew">📷 Next question</button>`;
   $('#main').innerHTML = h; bindQ();
   document.querySelectorAll('#stPic .tag').forEach((t, i) => { const l = q.marks.lines[i]; if (l) t.classList.add(l.verdict === 'correct' ? 'ok' : l.verdict === 'missing' ? 'miss' : 'err'); });
@@ -219,8 +223,8 @@ function renderLog() {
   const who = D.who, L = D.log.filter(e => e.who === who), wk = L.filter(e => Date.now() - new Date(e.date) < 7 * 864e5);
   const topics = {}; L.forEach(e => { const k = e.subject + ' – ' + e.topic; (topics[k] = topics[k] || []).push(e); });
   const tough = Object.entries(topics).filter(([, l]) => l.some(e => e.usedAnswer || e.hints > 2)).map(([k]) => k);
-  let h = `<div class="card"><h2>${esc(PEOPLE[who].name)}'s week</h2><p style="margin:0">${wk.length} question${wk.length === 1 ? '' : 's'} · ${wk.filter(e => e.solvedSelf).length} worked out himself · ${wk.filter(e => e.usedAnswer).length} needed the answer</p></div>`;
-  if (tough.length) h += `<div class="card"><h2>Topics to work on</h2><ul style="margin:0;padding-left:20px">${tough.slice(0, 10).map(t => `<li>${esc(t)}</li>`).join('')}</ul>
+  let h = `<div class="card"><h2>${who === 'general' ? 'General – this week' : esc(PEOPLE[who].name) + "'s week"}</h2><p style="margin:0">${wk.length} question${wk.length === 1 ? '' : 's'}${who === 'general' ? '' : ` · ${wk.filter(e => e.solvedSelf).length} worked out himself · ${wk.filter(e => e.usedAnswer).length} needed the answer`}</p></div>`;
+  if (tough.length && who !== 'general') h += `<div class="card"><h2>Topics to work on</h2><ul style="margin:0;padding-left:20px">${tough.slice(0, 10).map(t => `<li>${esc(t)}</li>`).join('')}</ul>
     <button class="btn ghost full" style="margin-top:10px" id="bTutor">📋 Copy notes for the tutor</button></div>`;
   h += L.slice(0, 40).map(e => `<div class="card hist">${e.thumb ? `<img src="${e.thumb}" alt="">` : '<div></div>'}<div><b>${esc(e.topic)}</b><div class="small muted">${esc(e.subject)} · ${new Date(e.date).toLocaleDateString('en-GB')}</div><div style="margin-top:4px">${e.mode === 'check' ? `<span class="pill">marked ${esc(e.marks)}</span>` : ''}${e.solvedSelf ? '<span class="pill g">worked it out</span>' : ''}${e.hints ? `<span class="pill a">${e.hints} hint${e.hints > 1 ? 's' : ''}</span>` : ''}${e.usedAnswer ? '<span class="pill r">needed answer</span>' : ''}</div></div></div>`).join('') || '<div class="card muted">Nothing yet.</div>';
   $('#main').innerHTML = h;
