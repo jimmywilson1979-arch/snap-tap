@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#24101a">
+<title>Wine Match</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="../shared/st.css">
+<style>
+:root{--bg:#1a0d14;--card:#2a1520;--card2:#3a1e2c;--line:#57304a;--ink:#fbf1f5;--muted:#cfaabb;--accent:#f3c46b;--accent-ink:#3a2300;--nav:#12080d;--good:#4fd18b;--bad:#ff7a7a}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{border:1px solid var(--line);background:var(--card2);color:var(--ink);border-radius:99px;padding:7px 12px;font:600 14px system-ui;cursor:pointer;min-height:38px}
+.chips button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pick{border:1px solid var(--line);border-radius:14px;padding:12px;margin-top:10px;background:var(--card2)}
+.pick.top{border-color:var(--accent)}
+.pick h3{margin:0;font-size:17px;line-height:1.25}
+.pct{float:right;font:800 22px system-ui;margin-left:8px}
+.pct.g{color:var(--good)}.pct.m{color:var(--accent)}.pct.b{color:var(--bad)}
+.meta{color:var(--muted);font-size:13px;margin-top:2px}
+.val{display:inline-block;margin-top:6px;font-size:13px;border-radius:8px;padding:3px 8px}
+.val.over{background:#4d1a1a;color:#ffb3b3}.val.fair{background:#17402b;color:#9ff0c2}
+.row2{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.wl{display:grid;grid-template-columns:auto 1fr auto;gap:2px 10px;align-items:center;padding:9px 0;border-top:1px solid var(--line);cursor:pointer}
+.wl:first-child{border-top:0}
+.wl .n{font-weight:700}.wl .s{grid-column:2;color:var(--muted);font-size:13px}
+.dot{width:12px;height:12px;border-radius:50%;grid-row:span 2}
+.dot.red{background:#b3183f}.dot.white{background:#f2e7a6}.dot.rose{background:#f59ab5}.dot.sparkling{background:#e9f0ff}.dot.other{background:#888}
+#stPic .tag.g{background:var(--good);color:#00301a;border-color:var(--good)}
+#stPic .tag.m{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+#stPic .tag.b{background:#5a1d1d;border-color:var(--bad)}
+.big{font:800 44px system-ui;line-height:1}
+.mine{display:grid;grid-template-columns:1fr auto auto;gap:6px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.mine:first-child{border-top:0}
+.mine button{background:none;border:1px solid var(--line);color:var(--ink);border-radius:8px;min-width:40px;min-height:36px;cursor:pointer}
+.rate{background:linear-gradient(135deg,#3a1e2c,#2a1520);border:1px solid var(--accent)}
+</style>
+</head>
+<body>
+<header><img src="icon-192.png" alt=""><h1>Wine Match</h1><div class="sub">Snap a list · find your wine</div></header>
+<main id="main"></main>
+<nav>
+  <button data-tab="snap" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Snap</button>
+  <button data-tab="mine"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3h8l-1 7a3 3 0 0 1-6 0zM12 13v7M8 21h8"/></svg>My wines</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</button>
+</nav>
+<input type="file" id="inCam" accept="image/*" capture="environment" class="hide">
+<input type="file" id="inGal" accept="image/*" class="hide">
+<input type="file" id="inBottle" accept="image/*" capture="environment" class="hide">
+<script src="../shared/st.js"></script>
+<script>
+{
+const {$, esc, toast} = ST;
+const KEY = 'winematch_v1';
+const SEED = [
+  { name: 'Campo Viejo Rioja', grape: 'Tempranillo', region: 'Rioja, Spain', colour: 'red', style: 'smooth, red fruit, a little oak' },
+  { name: 'Terre di Faiano Primitivo', grape: 'Primitivo', region: 'Puglia, Italy', colour: 'red', style: 'rich, ripe, jammy, soft' },
+  { name: 'Dark Horse Cabernet Sauvignon', grape: 'Cabernet Sauvignon', region: 'California, USA', colour: 'red', style: 'full-bodied, blackcurrant, smooth' },
+  { name: 'Villa Maria Sauvignon Blanc', grape: 'Sauvignon Blanc', region: 'Marlborough, New Zealand', colour: 'white', style: 'crisp, zesty, tropical, citrus' }
+].map((w, i) => Object.assign({ id: 'seed' + i, rating: 1, src: 'regular buy', date: '2026-12-04' }, w));
+let D = { wines: SEED, pending: [], colour: 'any', budget: '', food: '', profile: null, profileFor: '' };
+try { D = Object.assign(D, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(D)); } catch (e) { toast("Couldn't save on this phone"); } };
+let tab = 'snap', R = null, busy = '', sel = -1, showAll = false, adding = '';
+const COL = { any: 'Any', red: 'Red', white: 'White', rose: 'Rosé', sparkling: 'Fizz' };
+const colourKey = c => { c = String(c || '').toLowerCase(); return /ros/.test(c) ? 'rose' : /spark|champ|prosec|cava|fizz/.test(c) ? 'sparkling' : /white/.test(c) ? 'white' : /red/.test(c) ? 'red' : 'other'; };
+const cls = p => p >= 75 ? 'g' : p >= 50 ? 'm' : 'b';
+const money = n => n == null || n === '' || isNaN(+n) ? '' : '£' + (+n % 1 ? (+n).toFixed(2) : +n);
+const wineLine = w => `${w.name}${w.grape ? ' – ' + w.grape : ''}${w.region ? ', ' + w.region : ''}${w.style ? ' (' + w.style + ')' : ''}`;
+const tasteText = () => {
+  const liked = D.wines.filter(w => w.rating > 0), not = D.wines.filter(w => w.rating < 0);
+  return `Wines James LIKES:\n${liked.map(w => '- ' + wineLine(w)).join('\n') || '- (none yet)'}\nWines James does NOT like:\n${not.map(w => '- ' + wineLine(w)).join('\n') || '- (none yet)'}${D.profile ? '\nHis taste in a nutshell: ' + D.profile.summary : ''}`;
+};
+const SYS = `You are a friendly, expert sommelier helping James, a UK wine drinker, pick wines he'll enjoy. Judge by grape, region, body, sweetness, oak, fruit and acidity – not by brand. Be honest: if nothing suits him, say so. British English, prices in £.`;
+
+/* ---------- screens ---------- */
+function show(t) { tab = t; document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); render(); window.scrollTo(0, 0); }
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => { if (b.dataset.tab === 'snap' && tab === 'snap') { R = null; sel = -1; } show(b.dataset.tab); });
+let t0 = 0; setInterval(() => { if (!busy) { t0 = 0; return; } if (!t0) t0 = Date.now(); const s = Math.round((Date.now() - t0) / 1000); document.querySelectorAll('.busy span:last-child, .row b.bz').forEach(el => { if (el.textContent.startsWith(busy)) el.textContent = busy + (s > 3 ? ` ${s}s` : ''); }); }, 1000);
+function render() { ({ snap: R ? renderResult : renderHome, mine: renderMine, settings: renderSettings })[tab](); }
+
+function rateCard() {
+  if (!D.pending.length) return '';
+  const p = D.pending[0];
+  return `<div class="card rate"><b>🍷 How was the ${esc(p.name)}?</b><div class="meta">${esc([p.grape, p.region].filter(Boolean).join(' · '))}</div>
+    <div class="row2"><button class="btn" data-rate="1">👍 Liked it</button><button class="btn ghost" data-rate="-1">👎 Not for me</button><button class="btn ghost sm" data-rate="0">Skip</button></div></div>`;
+}
+function bindRate() { document.querySelectorAll('[data-rate]').forEach(b => b.onclick = () => { const p = D.pending.shift(), r = +b.dataset.rate; if (r) addWine(p, r, 'tried'); save(); toast(r > 0 ? 'Added to your likes' : r < 0 ? "Noted – I'll steer you away from that style" : 'Skipped'); render(); }); }
+
+function renderHome() {
+  const n = D.wines.filter(w => w.rating > 0).length, x = D.wines.filter(w => w.rating < 0).length;
+  $('#main').innerHTML = rateCard() + `<div class="card"><h2>What are you after?</h2>
+      <div class="chips" id="cols">${Object.entries(COL).map(([k, v]) => `<button data-c="${k}" class="${D.colour === k ? 'on' : ''}">${v}</button>`).join('')}</div>
+      <div class="two" style="margin-top:10px"><label class="f">Max per bottle (£)<input id="bud" inputmode="decimal" placeholder="no limit" value="${esc(D.budget)}"></label>
+      <label class="f">Eating?<input id="food" placeholder="e.g. steak, pizza" value="${esc(D.food)}"></label></div></div>
+    <div class="card"><p class="muted" style="margin:0 0 10px">Snap a wine list, a shelf, or one bottle. I'll pick the ones nearest to the ${n} wine${n === 1 ? '' : 's'} you like${x ? ` and steer clear of the ${x} you don't` : ''}.</p>
+      <div class="btns"><button class="btn" id="bCam">📷 Snap it</button><button class="btn ghost" id="bGal">🖼️ Gallery</button></div>
+      ${busy ? `<div class="row" style="margin-top:12px"><span class="spin"></span><b class="bz">${esc(busy)}</b></div>` : ''}</div>
+    <div class="card"><label class="f">Or type a wine to check<input id="typed" placeholder="e.g. Trivento Reserve Malbec"></label><button class="btn ghost full" style="margin-top:8px" id="bType">Will I like it?</button></div>`;
+  document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { D.colour = b.dataset.c; save(); render(); });
+  $('#bud').onchange = e => { D.budget = e.target.value.replace(/[^0-9.]/g, ''); save(); };
+  $('#food').onchange = e => { D.food = e.target.value.trim(); save(); };
+  $('#bCam').onclick = () => { keepInputs(); $('#inCam').click(); }; $('#bGal').onclick = () => { keepInputs(); $('#inGal').click(); };
+  $('#bType').onclick = () => { keepInputs(); const t = $('#typed').value.trim(); if (t) match(null, t); };
+  bindRate();
+}
+function keepInputs() { const b = $('#bud'), f = $('#food'); if (b) D.budget = b.value.replace(/[^0-9.]/g, ''); if (f) D.food = f.value.trim(); save(); }
+
+/* ---------- matching ---------- */
+async function match(file, typed) {
+  let img = null;
+  if (file) { try { const im = await ST.loadImg(file); const s = ST.shrink(im, 1600, .85); img = { url: s.url, b64: s.b64 }; } catch (e) { toast(e.message); return; } }
+  R = { img, typed, wines: [], picks: [], busy: true }; sel = -1; showAll = false;
+  busy = img ? 'Reading the wines…' : 'Thinking…'; render();
+  const want = [D.colour !== 'any' ? `Colour wanted: ${COL[D.colour]}.` : '', D.budget ? `Budget: up to £${D.budget} per bottle (for by-the-glass prices, judge by the glass price).` : '', D.food ? `He's eating: ${D.food} – factor in a good food match.` : ''].filter(Boolean).join(' ');
+  const ask = `${tasteText()}\n\n${want || 'No colour, budget or food given.'}\n\n${img ? 'The photo shows a wine list, a shop shelf, or a single bottle. Read EVERY wine you can see.' : 'Wine to check: ' + typed}
+For each wine give: "name" (as written, include producer), "grape", "region", "colour" (red/white/rose/sparkling/other), "vintage" (or ""), "price" (number in £ as shown, or null), "per" ("bottle"/"glass"/"carafe"/""), "style" (3–6 words: body, fruit, oak, sweetness), "match" (0–100: how likely James is to enjoy it, judged against his likes AND dislikes), "why" (one short line, referring to his wines by name where it helps), "similar_to" (the name of his wine it is closest to, or ""), "shop_price" (typical UK shop price in £ for a bottle if you know this wine, else null), "box_2d" ([ymin,xmin,ymax,xmax] 0–1000 around that wine's line or bottle in the photo; omit if typed).
+Then: "kind" ("list"/"shelf"/"bottle"/"typed"), "picks" (indexes of the best 3 for him that fit the colour/budget/food, best first; fewer if fewer fit), "adventurous" (index of one wine of a different style he'd probably enjoy, or null), "advice" (one or two friendly lines – e.g. which to choose and why, or that nothing here suits him and what to ask for instead).
+JSON: {"wines":[...],"kind":"","picks":[],"adventurous":null,"advice":""}`;
+  try {
+    const r = await ST.gemini(SYS, (img ? [ST.imgPart(img.b64)] : []).concat({ text: ask }), { temp: .2, think: img ? 'medium' : 'low', timeout: 120000 });
+    if (!R || R.img !== img) return;
+    R = Object.assign(R, { busy: false, wines: (r.wines || []).filter(w => w && w.name), kind: r.kind || (img ? 'list' : 'typed'), advice: r.advice || '' });
+    const ok = i => Number.isInteger(i) && R.wines[i];
+    R.picks = (r.picks || []).filter(ok).slice(0, 3); R.adv = ok(r.adventurous) && !R.picks.includes(r.adventurous) ? r.adventurous : null;
+    if (!R.wines.length) { toast("I couldn't find any wines in that – try a closer, flatter photo."); R = null; }
+  } catch (e) { toast(ST.errMsg(e)); R = null; }
+  busy = ''; render();
+}
+const valueTag = w => {
+  if (!w.price || !w.shop_price || w.per === 'glass' || w.per === 'carafe') return '';
+  const x = w.price / w.shop_price;
+  return x >= 3 ? `<span class="val over">⚠ About ${money(w.shop_price)} in shops – ${x.toFixed(1)}× mark-up</span>` : x <= 2 ? `<span class="val fair">👍 Fair price (about ${money(w.shop_price)} in shops)</span>` : `<span class="val" style="background:var(--card)">About ${money(w.shop_price)} in shops</span>`;
+};
+function pickHTML(i, label, top) {
+  const w = R.wines[i]; if (!w) return '';
+  return `<div class="pick ${top ? 'top' : ''}" data-w="${i}"><span class="pct ${cls(w.match)}">${Math.round(w.match)}%</span><div class="small muted">${label}</div><h3>${esc(w.name)}${w.vintage ? ' ' + esc(w.vintage) : ''}</h3>
+    <div class="meta">${esc([w.grape, w.region].filter(Boolean).join(' · '))}${w.price ? ` · <b style="color:var(--ink)">${money(w.price)}</b>${w.per && w.per !== 'bottle' ? ' a ' + esc(w.per) : ''}` : ''}</div>
+    <div style="margin-top:6px">${esc(w.why || '')}</div>${w.similar_to ? `<div class="meta">Nearest to your ${esc(w.similar_to)}</div>` : ''}${valueTag(w)}
+    <div class="row2"><button class="btn sm" data-have="${i}">🍷 I'm having this</button>${R.kind === 'bottle' || R.kind === 'typed' ? `<button class="btn ghost sm" data-like="${i}">👍 I like it</button><button class="btn ghost sm" data-nope="${i}">👎 Not for me</button>` : ''}</div></div>`;
+}
+function renderResult() {
+  if (R.busy) { $('#main').innerHTML = R.img ? ST.photoHTML(R.img.url, [], -1, { busy }) : `<div class="card"><div class="row"><span class="spin"></span><b class="bz">${esc(busy)}</b></div></div>`; return; }
+  const order = R.wines.map((w, i) => i).sort((a, b) => R.wines[b].match - R.wines[a].match);
+  const shownIdx = showAll ? order : [...new Set(R.picks.concat(R.adv != null ? [R.adv] : []))];
+  const objs = shownIdx.map(i => ({ label: `${Math.round(R.wines[i].match)}% ${R.wines[i].name}`.slice(0, 34), box_2d: R.wines[i].box_2d, i }));
+  let h = rateCard();
+  if (R.img) h += ST.photoHTML(R.img.url, objs, objs.findIndex(o => o.i === sel)) + `<div class="row2" style="justify-content:space-between;align-items:center"><span class="small muted">Tap a label to see that wine.</span><button class="btn ghost sm" id="bAll">${showAll ? 'Show my picks only' : `Label all ${R.wines.length}`}</button></div>`;
+  if (sel >= 0 && !R.picks.includes(sel) && sel !== R.adv) h += pickHTML(sel, 'The one you tapped', false);
+  if (R.kind === 'bottle' || R.kind === 'typed' || R.wines.length === 1) {
+    const w = R.wines[0];
+    h += `<div class="card" style="text-align:center"><div class="small muted">Will you like it?</div><div class="big ${'pct ' + cls(w.match)}" style="float:none;margin:6px 0">${Math.round(w.match)}%</div><div>${esc(w.match >= 75 ? 'Very likely – right up your street.' : w.match >= 50 ? 'Probably – worth a try.' : 'Probably not your style.')}</div></div>` + pickHTML(0, 'This wine', true);
+  } else {
+    h += `<div class="card"><h2>Best for you</h2>${R.advice ? `<p style="margin:0 0 4px">${esc(R.advice)}</p>` : ''}${R.picks.map((i, k) => pickHTML(i, ['🥇 Top match', '🥈 Second choice', '🥉 Third choice'][k], k === 0)).join('') || '<p class="muted">Nothing here really fits what you asked for.</p>'}
+      ${R.adv != null ? pickHTML(R.adv, '🧭 Try something new', false) : ''}</div>`;
+    const ok = w => (D.colour === 'any' || colourKey(w.colour) === D.colour);
+    h += `<div class="card"><details><summary><b>All ${R.wines.length} wines, best match first</b></summary><div style="margin-top:8px">${order.map(i => { const w = R.wines[i]; return `<div class="wl" data-w="${i}" style="${ok(w) ? '' : 'opacity:.5'}"><span class="dot ${colourKey(w.colour)}"></span><span class="n">${esc(w.name)}</span><span class="pct ${cls(w.match)}" style="font-size:16px">${Math.round(w.match)}%</span><span class="s">${esc([w.grape, w.price ? money(w.price) + (w.per && w.per !== 'bottle' ? '/' + w.per : '') : ''].filter(Boolean).join(' · '))}</span></div>`; }).join('')}</div></details></div>`;
+  }
+  h += `<button class="btn ghost full" id="bNew" style="margin-top:4px">📷 Snap another</button>`;
+  $('#main').innerHTML = h;
+  document.querySelectorAll('#stPic .tag').forEach((t, k) => { const w = R.wines[objs[k].i]; t.classList.add(cls(w.match)); });
+  if (R.img) ST.bindPhoto(k => { sel = objs[k].i === sel ? -1 : objs[k].i; render(); const el = document.querySelector(`.pick[data-w="${sel}"]`); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, null);
+  document.querySelectorAll('.wl[data-w]').forEach(el => el.onclick = () => { sel = +el.dataset.w; if (!showAll && !R.picks.includes(sel) && sel !== R.adv) showAll = true; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+  document.querySelectorAll('[data-have]').forEach(b => b.onclick = () => { const w = R.wines[+b.dataset.have]; D.pending = [w].concat(D.pending.filter(p => p.name !== w.name)).slice(0, 5); save(); toast("Enjoy! I'll ask how it was next time."); });
+  document.querySelectorAll('[data-like]').forEach(b => b.onclick = () => { addWine(R.wines[+b.dataset.like], 1, 'snapped'); save(); toast('Added to your likes'); });
+  document.querySelectorAll('[data-nope]').forEach(b => b.onclick = () => { addWine(R.wines[+b.dataset.nope], -1, 'snapped'); save(); toast("Noted – I'll steer you away from that style"); });
+  if ($('#bAll')) $('#bAll').onclick = () => { showAll = !showAll; render(); };
+  $('#bNew').onclick = () => { R = null; sel = -1; render(); window.scrollTo(0, 0); };
+  bindRate();
+}
+
+/* ---------- my wines ---------- */
+function addWine(w, rating, src) {
+  const key = String(w.name || '').toLowerCase().trim(); if (!key) return;
+  D.wines = D.wines.filter(x => x.name.toLowerCase().trim() !== key);
+  D.wines.unshift({ id: 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: w.name, grape: w.grape || '', region: w.region || '', colour: colourKey(w.colour), style: w.style || '', rating, src, date: new Date().toISOString().slice(0, 10) });
+  refreshProfile();
+}
+async function lookUp(name) { // fill in grape, region and style for a wine he types or snaps
+  try { const r = await ST.gemini(SYS, [{ text: `Wine: ${name}. JSON: {"name":"tidy full name","grape":"","region":"","colour":"red/white/rose/sparkling/other","style":"3–6 words: body, fruit, oak, sweetness"}` }], { temp: 0 }); return Object.assign({ name }, r); } catch (e) { return { name }; }
+}
+let profBusy = false;
+async function refreshProfile(force) {
+  const sig = D.wines.map(w => w.name + w.rating).join('|');
+  if (profBusy || (!force && D.profileFor === sig) || !ST.keyInfo().key || !D.wines.length) return;
+  profBusy = true; if (tab === 'mine') render();
+  try { const r = await ST.gemini(SYS, [{ text: `${tasteText().replace(/\nHis taste in a nutshell:.*/, '')}\nDescribe his taste. JSON: {"summary":"2 short sentences on the styles he likes (and dislikes, if any)","loves":["3–5 short style tags"],"try_next":["3 grapes or regions he hasn't listed but would probably enjoy"]}` }], { temp: .3 });
+    D.profile = r; D.profileFor = sig; save(); } catch (e) {}
+  profBusy = false; if (tab === 'mine') render();
+}
+function renderMine() {
+  const liked = D.wines.filter(w => w.rating > 0), not = D.wines.filter(w => w.rating < 0), P = D.profile;
+  const row = w => `<div class="mine"><div><b>${esc(w.name)}</b><div class="meta">${esc([w.grape, w.region].filter(Boolean).join(' · '))}${w.style ? ' – ' + esc(w.style) : ''}</div></div>
+    <button data-flip="${esc(w.id)}" title="Change">${w.rating > 0 ? '👎' : '👍'}</button><button data-del="${esc(w.id)}" title="Remove">🗑</button></div>`;
+  $('#main').innerHTML = rateCard() + `<div class="card"><h2>Your taste</h2>${profBusy ? '<div class="row"><span class="spin"></span><b>Working it out…</b></div>' : P ? `<p style="margin:0">${esc(P.summary)}</p>
+      ${(P.loves || []).length ? `<div style="margin-top:8px">${P.loves.map(t => `<span class="chip">${esc(t)}</span>`).join('')}</div>` : ''}
+      ${(P.try_next || []).length ? `<p class="small" style="margin:8px 0 0">🧭 <b>Worth trying:</b> ${P.try_next.map(esc).join(', ')}</p>` : ''}` : `<p class="muted" style="margin:0">Add your Gemini key in Settings and I'll sum up your taste here.</p>`}</div>
+    <div class="card"><h2>Add a wine</h2><input id="addName" placeholder="e.g. Trivento Reserve Malbec" value="${esc(adding)}">
+      <div class="row2"><button class="btn" id="addYes">👍 I like it</button><button class="btn ghost" id="addNo">👎 Not for me</button><button class="btn ghost" id="addSnap">📷 Snap a bottle</button></div></div>
+    <div class="card"><h2>👍 Wines you like (${liked.length})</h2>${liked.map(row).join('') || '<p class="muted">None yet.</p>'}</div>
+    <div class="card"><h2>👎 Not for you (${not.length})</h2>${not.map(row).join('') || '<p class="muted" style="margin:0">None yet – thumbs-down a wine and I\'ll steer you away from that style.</p>'}</div>`;
+  const add = async r => { const n = $('#addName').value.trim(); if (!n) return toast('Type a wine name first'); adding = n; busy = 'x'; toast('Looking it up…');
+    const w = await lookUp(n); addWine(w, r, 'typed'); adding = ''; busy = ''; save(); render(); };
+  $('#addYes').onclick = () => add(1); $('#addNo').onclick = () => add(-1); $('#addSnap').onclick = () => $('#inBottle').click();
+  document.querySelectorAll('[data-flip]').forEach(b => b.onclick = () => { const w = D.wines.find(x => x.id === b.dataset.flip); if (w) { w.rating = -w.rating; save(); refreshProfile(); render(); } });
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '✓?'; return; } D.wines = D.wines.filter(x => x.id !== b.dataset.del); save(); refreshProfile(); render(); });
+  bindRate();
+}
+async function snapBottle(file) { // read a bottle label straight into the list
+  let img; try { const im = await ST.loadImg(file); img = ST.shrink(im, 1200, .85); } catch (e) { return toast(e.message); }
+  toast('Reading the label…');
+  try { const r = await ST.gemini(SYS, [ST.imgPart(img.b64), { text: 'Read this wine label. JSON: {"name":"producer and wine name","grape":"","region":"","colour":"red/white/rose/sparkling/other","style":"3–6 words"}' }], { temp: 0 });
+    if (!r.name) return toast("Couldn't read that label");
+    $('#addName') && ($('#addName').value = r.name); adding = r.name; R0 = r; toast(`Read: ${r.name} – now tap 👍 or 👎`);
+    const yes = $('#addYes'), no = $('#addNo');
+    if (yes) yes.onclick = () => { addWine(r, 1, 'snapped'); adding = ''; save(); render(); };
+    if (no) no.onclick = () => { addWine(r, -1, 'snapped'); adding = ''; save(); render(); };
+  } catch (e) { toast(ST.errMsg(e)); }
+}
+let R0 = null;
+
+function renderSettings() {
+  $('#main').innerHTML = ST.keyCard() + `<div class="card"><h2>About</h2><p class="small" style="margin:0">Your wine list stays on this phone. Wine lists are read by Gemini using your key. Shop prices are Gemini's best estimate – handy for spotting a big mark-up, not exact.</p>
+    <button class="btn ghost full" style="margin-top:10px" id="bProf">🔄 Re-think my taste summary</button>
+    <button class="btn ghost full" style="margin-top:8px" id="bReset">Reset my wine list to the starting four</button></div>`;
+  ST.bindKeyCard(() => { renderSettings(); refreshProfile(); });
+  $('#bProf').onclick = () => { refreshProfile(true); toast('Updating – see My wines'); };
+  $('#bReset').onclick = e => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Tap again to reset'; return; } D.wines = SEED.slice(); D.profile = null; D.profileFor = ''; save(); toast('Reset'); refreshProfile(); };
+}
+const onPick = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) match(f, null); };
+$('#inCam').onchange = onPick; $('#inGal').onchange = onPick;
+$('#inBottle').onchange = e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) snapBottle(f); };
+show('snap'); refreshProfile();
+}
+</script>
+</body>
+</html>
