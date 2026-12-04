@@ -37,6 +37,7 @@
 .sd .p{color:var(--accent)}.sd .x{color:var(--muted);font-weight:400}.sd .h{background:#24405a}.sd .L{background:#2f5a3e;color:#fff}
 .cy{display:flex;flex-direction:column;align-items:center;gap:6px;margin:10px 0}.cy.text{flex-direction:row;flex-wrap:wrap;justify-content:center;gap:10px}
 .cw{display:flex;gap:3px}.ct{width:34px;height:42px;border-radius:6px;background:#e9c95a;color:#1b1300;display:flex;flex-direction:column;align-items:center;justify-content:center;font:800 18px system-ui;line-height:1}
+.cy.text .ct{width:24px;height:36px;font-size:15px;border-radius:4px}.cy.text .cw{gap:2px}.ct.ap{width:8px;background:none;color:var(--ink)}
 .ct small{font:600 10px system-ui;opacity:.7;margin-top:2px}.ct.n{background:var(--card2);color:var(--muted)}.ct.L{background:var(--accent);color:var(--accent-ink)}
 .key{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:5px;margin-top:8px}.key div{background:var(--card2);border:1px solid var(--line);border-radius:8px;text-align:center;padding:4px 0;font:700 16px system-ui;cursor:pointer}
 .key div small{display:block;font:500 11px system-ui;color:var(--muted)}.key .u{border-color:#8a6a1a}.key .k{border-color:var(--accent)}
@@ -113,7 +114,7 @@ function renderHome() {
 
 /* ---------- I'm stuck ---------- */
 const MUST = `You MUST actually solve it completely and give the concrete final answer (the actual number, words, decoded message, move, value…) – never just describe the method, the kind of rule, or what "would" be done. Work out exactly what kind of problem or puzzle it is and its rules, then solve it. Every step must show a real deduction with the real values from THIS problem. If you genuinely can't be sure, still give your best concrete answer and set confidence to "low".`;
-const FIELDS = () => `"subject", "topic" (e.g. "Quadratics – factorising"), "question" (the question as you read it), "plain" (what the question is really asking, in plain everyday words${GEN() ? '' : ' a 15-year-old would use'} – 1 or 2 short sentences, no jargon), "given" (what information you're given, short), "find" (what you need to work out, short), "steps": array of 2–7 steps, each {"hint": a nudge that helps without giving the step away, "work": the working for this step (LaTeX), "why": one line on why this step}, "answer" (final answer with units, LaTeX), "check" (a quick way to check the answer), "learn" (teach the method: 2–4 short sentences on the general technique behind this, how to spot when to use it and how to do similar ones yourself), "exam_tip" (${GEN() ? 'one practical tip: a rule of thumb, a common mistake or what to watch out for in real life' : 'one exam technique tip: marks, common mistakes, what to show'}), "confidence" ("high"/"medium"/"low"), "cipher" (ONLY if it is a code where numbers or symbols stand for letters – a cryptogram, number cipher, letter-swap code, CYPHR-style puzzle: {"layout":"rows" if each row/line is its own word (e.g. a pyramid) else "text","words":[[the numbers of each word in reading order]],"known":{"number":"LETTER" for any letters already revealed}}. If it uses letters or symbols instead of numbers, number each different symbol 1, 2, 3… consistently. Otherwise null), "sudoku" (ONLY if the problem is a Sudoku: the grid as exactly 81 characters, row by row from the top-left, a digit for every filled square and 0 for every blank – read every row very carefully; otherwise ""), "used_lessons" (the ids of any notebook lessons you actually used, else []), "features" (up to 4 {"label":"1–3 words","note":"what this bit of the question tells you","box_2d":[ymin,xmin,ymax,xmax] 0–1000} for key information in the photo; [] if typed)`;
+const FIELDS = () => `"subject", "topic" (e.g. "Quadratics – factorising"), "question" (the question as you read it), "plain" (what the question is really asking, in plain everyday words${GEN() ? '' : ' a 15-year-old would use'} – 1 or 2 short sentences, no jargon), "given" (what information you're given, short), "find" (what you need to work out, short), "steps": array of 2–7 steps, each {"hint": a nudge that helps without giving the step away, "work": the working for this step (LaTeX), "why": one line on why this step}, "answer" (final answer with units, LaTeX), "check" (a quick way to check the answer), "learn" (teach the method: 2–4 short sentences on the general technique behind this, how to spot when to use it and how to do similar ones yourself), "exam_tip" (${GEN() ? 'one practical tip: a rule of thumb, a common mistake or what to watch out for in real life' : 'one exam technique tip: marks, common mistakes, what to show'}), "confidence" ("high"/"medium"/"low"), "cipher" (ONLY if it is a code where letters, numbers or symbols stand for other letters – a cryptogram, number cipher, letter-swap code, CYPHR-style puzzle: {"layout":"rows" if each row is its own word (e.g. a pyramid) else "text", "words": [[the numbers of each word, in reading order]] – ONLY for codes written in numbers, "text": "the coded text copied EXACTLY as shown, every letter and apostrophe, words separated by spaces" – ONLY for codes written in letters or symbols, "known": {"coded number or letter":"plain letter"} for any letters already revealed}. Do NOT try to decode it yourself here – just copy it accurately. Otherwise null), "sudoku" (ONLY if the problem is a Sudoku: the grid as exactly 81 characters, row by row from the top-left, a digit for every filled square and 0 for every blank – read every row very carefully; otherwise ""), "used_lessons" (the ids of any notebook lessons you actually used, else []), "features" (up to 4 {"label":"1–3 words","note":"what this bit of the question tells you","box_2d":[ymin,xmin,ymax,xmax] 0–1000} for key information in the photo; [] if typed)`;
 async function start(file, typed) {
   let img = null;
   if (file) { try { const im = await ST.loadImg(file); const s = ST.shrink(im, 1280, .85); img = { url: s.url, b64: s.b64, canvas: s.canvas }; } catch (e) { toast(e.message); return; } }
@@ -323,22 +324,30 @@ function bindSD() {
 /* ---------- Letter codes: Gemini reads the numbers, the app cracks them with an English word list ---------- */
 const CY = {
   async setup(r) {
-    const c = r && r.cipher; if (!c || !Array.isArray(c.words)) return false;
-    const words = c.words.map(w => (Array.isArray(w) ? w : []).map(n => parseInt(n, 10)).filter(n => !isNaN(n))).filter(w => w.length);
-    if (words.length < 1 || words.flat().length < 3) return false;
-    const known = {}; Object.entries(c.known || {}).forEach(([n, L]) => { if (/^[a-z]$/i.test(L)) known[+n] = L.toLowerCase(); });
-    Q.cy = { words, known, layout: c.layout === 'rows' ? 'rows' : 'text', shown: new Set(Object.keys(known).map(Number)), step: 0, last: null, hint: null, all: false };
+    let c = r && r.cipher;
+    // Gemini spotted a code but didn't copy it out – ask once more, just for the coded text
+    if ((!c || (!Array.isArray(c.words) && !c.text)) && /crypt|cipher|cypher|substitution|code ?break|secret code/i.test(`${r && r.subject} ${r && r.topic}`) && (Q.img || Q.typed)) {
+      busy = 'Copying out the code…'; render();
+      try { c = await ST.gemini('You copy coded puzzles out exactly. Never decode them.', (Q.img ? [ST.imgPart(Q.img.b64)] : []).concat({ text: `${Q.typed ? 'Coded text: ' + Q.typed : 'The photo shows a coded puzzle.'}\nCopy the code out EXACTLY. JSON: {"layout":"rows" if each row is its own word else "text","words":[[numbers of each word]] only if it is written in numbers,"text":"the coded text exactly – every letter and apostrophe, words separated by spaces" only if written in letters or symbols,"known":{"coded number or letter":"plain letter"} for letters already revealed}` }), { temp: 0, think: 'medium' }); } catch (e) { c = null; }
+    }
+    if (!c) return false;
+    let words = Array.isArray(c.words) ? c.words.map(w => (Array.isArray(w) ? w : String(w).split(/[\s,]+/)).map(n => parseInt(n, 10)).filter(n => !isNaN(n))).filter(w => w.length) : [];
+    const letters = !words.length && !!c.text; if (letters) words = Cipher.fromText(c.text);
+    if (words.length < 1 || words.flat().filter(Boolean).length < 3) return false;
+    const known = {}; Object.entries(c.known || {}).forEach(([n, L]) => { if (!/^[a-z]$/i.test(L)) return; const k = /^\d+$/.test(n) ? +n : /^[a-z]$/i.test(n) ? n.toUpperCase().charCodeAt(0) - 64 : null; if (k) known[k] = L.toLowerCase(); });
+    Q.cy = { words, known, letters, layout: c.layout === 'rows' ? 'rows' : 'text', shown: new Set([0, ...Object.keys(known).map(Number)]), step: 0, last: null, hint: null, all: false };
     try { await Cipher.load('../shared/words.txt'); } catch (e) { toast('Could not load the word list – check your signal.'); }
     CY.run(); return true;
   },
   run() { const y = Q.cy; y.res = Cipher.ready() ? Cipher.solve(y.words, y.known, { banned: [...(y.bad || '')] }) : null; y.step = 0; y.last = y.hint = null; },
   name: i => (Q.cy.layout === 'rows' ? 'row ' : 'word ') + (i + 1),
+  lab: n => Q.cy.letters ? String.fromCharCode(64 + n) : n,
   nextWord() { const y = Q.cy, o = y.res.order; for (const i of o) if (y.words[i].some(n => !y.shown.has(n))) return i; return -1; },
   pattern(i) { const y = Q.cy; return y.words[i].map(n => y.shown.has(n) ? y.res.key[n].toUpperCase() : '?').join(''); },
   html() {
-    const y = Q.cy, r = y.res, nums = [...new Set(y.words.flat())].sort((a, b) => a - b), all = y.all;
-    const letter = n => (all || y.shown.has(n)) && r && r.key[n] ? r.key[n].toUpperCase() : '';
-    let h = `<div class="card"><h2>Crack the code</h2><div class="cy ${y.layout}">${y.words.map((w, i) => `<div class="cw">${w.map(n => `<div class="ct ${letter(n) ? (y.last && y.last.nums.includes(n) ? 'L' : '') : 'n'}">${letter(n) || '&nbsp;'}<small>${n}</small></div>`).join('')}</div>`).join('')}</div>`;
+    const y = Q.cy, r = y.res, nums = [...new Set(y.words.flat())].filter(n => n !== 0).sort((a, b) => a - b), all = y.all;
+    const letter = n => n === 0 ? "'" : (all || y.shown.has(n)) && r && r.key[n] ? r.key[n].toUpperCase() : '';
+    let h = `<div class="card"><h2>Crack the code</h2><div class="cy ${y.layout}">${y.words.map((w, i) => `<div class="cw">${w.map(n => n === 0 ? `<div class="ct ap">'</div>` : `<div class="ct ${letter(n) ? (y.last && y.last.nums.includes(n) ? 'L' : '') : 'n'}">${letter(n) || '&nbsp;'}<small>${n === 0 ? '&nbsp;' : CY.lab(n)}</small></div>`).join('')}</div>`).join('')}</div>`;
     if (!r) return h + `<p><span class="chip warn">⚠ No English words fit</span> I may have misread a number – tap a number in the key to set a letter you know, or snap it again.</p>` + CY.keyHTML(nums, letter) + '</div>';
     const left = nums.filter(n => !y.shown.has(n)).length;
     if (y.last) h += `<p style="margin:6px 0">✅ ${esc(y.last.say)}</p>`;
@@ -347,33 +356,33 @@ const CY = {
     else h += `<div class="ans">✅ ${esc(r.plain.join(' ').toUpperCase())}</div>`;
     const sureL = nums.filter(n => r.sure[n] && !y.shown.has(n) && !all).map(n => r.key[n].toUpperCase()), unsure = nums.filter(n => !r.sure[n]);
     const g = (r.guesses || []).filter(x => !nums.some(n => (y.shown.has(n) || all) && r.key[n] === x.L))[0];
-    if (y.safe) h += `<p class="small" style="margin:10px 0 4px">${sureL.length ? `🎯 <b>Safe guesses</b> (same in every likely answer): ${sureL.join(', ')}<br>` : ''}${g && !sureL.length ? `🎲 <b>Best letter to guess next:</b> ${g.L.toUpperCase()} – it's in about ${Math.round(g.p * 100)}% of the likely answers, so either way it narrows things down a lot.<br>` : ''}${unsure.length ? `🤔 <b>Not certain:</b> number${unsure.length > 1 ? 's' : ''} ${unsure.join(', ')} – more than one letter could fit` : '✅ Only one answer fits – every letter is certain.'}</p>`;
+    if (y.safe) h += `<p class="small" style="margin:10px 0 4px">${sureL.length ? `🎯 <b>Safe guesses</b> (same in every likely answer): ${sureL.join(', ')}<br>` : ''}${g && !sureL.length ? `🎲 <b>Best letter to guess next:</b> ${g.L.toUpperCase()} – it's in about ${Math.round(g.p * 100)}% of the likely answers, so either way it narrows things down a lot.<br>` : ''}${unsure.length ? `🤔 <b>Not certain:</b> ${y.letters ? 'coded letter' : 'number'}${unsure.length > 1 ? 's' : ''} ${unsure.map(CY.lab).join(', ')} – more than one letter could fit` : '✅ Only one answer fits – every letter is certain.'}</p>`;
     else if (left && !all) h += `<button class="btn ghost full" style="margin-top:8px" id="cySafe">🎯 Which letters are safe to guess?</button>`;
     if (Q.unlocked && left && !all) h += `<button class="btn ghost full" style="margin-top:6px" id="cyAll">Show the whole answer</button>`;
     if ((all || !left) && r.options.length > 1) h += `<p class="small" style="margin:8px 0 0"><b>Other answers that also fit:</b><br>${r.options.slice(1).map(o => esc(o.plain.join(' ').toUpperCase())).join('<br>')}</p>`;
     return h + CY.keyHTML(nums, letter) + `<p class="small muted" style="margin:8px 0 0">The game told you a letter, or one's wrong? Tap its number in the key to set it and I'll re-crack the rest.</p>
       <div class="row" style="margin-top:8px"><input id="cyBad" placeholder="Letters the game said aren't in it, e.g. EW" value="${esc((y.bad || '').toUpperCase())}" style="text-transform:uppercase"><button class="btn ghost" id="cyBadGo" style="min-width:76px">Update</button></div></div>`;
   },
-  keyHTML(nums, letter) { const y = Q.cy, r = y.res; return `<div class="key">${nums.map(n => `<div data-cy="${n}" class="${y.known[n] ? 'k' : r && !r.sure[n] ? 'u' : ''}">${letter(n) || '?'}<small>${n}</small></div>`).join('')}</div>`; },
+  keyHTML(nums, letter) { const y = Q.cy, r = y.res; return `<div class="key">${nums.map(n => `<div data-cy="${n}" class="${y.known[n] ? 'k' : r && !r.sure[n] ? 'u' : ''}">${letter(n) || '?'}<small>${CY.lab(n)}</small></div>`).join('')}</div>`; },
   bind() {
     const y = Q.cy, b = id => $(id);
     if (b('#cyHint')) b('#cyHint').onclick = () => { const i = CY.nextWord(); if (i < 0) return; const pat = CY.pattern(i);
       y.hint = `Look at ${CY.name(i)}: a ${y.words[i].length}-letter word${/[A-Z]/.test(pat) ? ` shaped ${pat}` : ''}${new Set(y.words[i]).size < y.words[i].length ? ' – it has a repeated letter' : ''}. What word fits?`; y.last = null; render(); };
     if (b('#cyLet')) b('#cyLet').onclick = () => { const r = y.res, i = CY.nextWord(); if (i < 0) return;
       const cnt = n => y.words.flat().filter(x => x === n).length, cand = [...new Set(y.words[i])].filter(n => !y.shown.has(n)).sort((a, c) => (r.sure[c] - r.sure[a]) || cnt(c) - cnt(a)), n = cand[0];
-      y.shown.add(n); y.hint = null; y.last = { nums: [n], say: `${n} = ${r.key[n].toUpperCase()}${r.sure[n] ? ' (certain – it\'s the same in every answer that fits)' : ' (most likely – other letters could fit here)'}.` }; Q.hints = (Q.hints || 0) + 1; logIt(); render(); };
+      y.shown.add(n); y.hint = null; y.last = { nums: [n], say: `${CY.lab(n)} = ${r.key[n].toUpperCase()}${r.sure[n] ? ' (certain – it\'s the same in every answer that fits)' : ' (most likely – other letters could fit here)'}.` }; Q.hints = (Q.hints || 0) + 1; logIt(); render(); };
     if (b('#cyWord')) b('#cyWord').onclick = () => { const r = y.res, i = CY.nextWord(); if (i < 0) return; const pat = CY.pattern(i), W = r.plain[i].toUpperCase(), nums = y.words[i].filter(n => !y.shown.has(n));
       nums.forEach(n => y.shown.add(n)); const alts = (r.alts[i] || []).map(a => a.toUpperCase());
       y.last = { nums, say: `${CY.name(i)[0].toUpperCase() + CY.name(i).slice(1)} = ${W}. ${/[A-Z]/.test(pat) ? `With ${pat} already known, ` : ''}${alts.length ? `it's the most likely word that fits with everything else (also possible: ${alts.join(', ')}).` : `it's the only common word that fits with everything else.`}` };
       y.hint = null; Q.hints = (Q.hints || 0) + 1; logIt(); render(); };
     if (b('#cyBadGo')) b('#cyBadGo').onclick = () => { y.bad = [...new Set(($('#cyBad').value.toLowerCase().match(/[a-z]/g) || []))].filter(L => !Object.values(y.known).includes(L)).join('');
-      const keep = new Set([...y.shown].filter(x => y.res && y.res.sure[x])); CY.run(); y.shown = new Set([...keep, ...Object.keys(y.known).map(Number)]); y.safe = true; render(); };
+      const keep = new Set([...y.shown].filter(x => y.res && y.res.sure[x])); CY.run(); y.shown = new Set([0, ...keep, ...Object.keys(y.known).map(Number)]); y.safe = true; render(); };
     if (b('#cySafe')) b('#cySafe').onclick = () => { y.safe = true; render(); };
     if (b('#cyAll')) b('#cyAll').onclick = () => { y.all = true; Q.usedAnswer = true; logIt(); render(); };
     document.querySelectorAll('[data-cy]').forEach(el => el.onclick = () => { const n = +el.dataset.cy;
-      const v = prompt(`Letter for ${n} (leave blank if you don't know):`, y.known[n] ? y.known[n].toUpperCase() : ''); if (v === null) return;
+      const v = prompt(`Letter for ${CY.lab(n)} (leave blank if you don't know):`, y.known[n] ? y.known[n].toUpperCase() : ''); if (v === null) return;
       if (/^[a-z]$/i.test(v.trim())) y.known[n] = v.trim().toLowerCase(); else delete y.known[n];
-      const shown = new Set([...y.shown].filter(x => !y.res || y.res.sure[x])); CY.run(); y.shown = new Set([...shown, ...Object.keys(y.known).map(Number)]); render(); });
+      const shown = new Set([...y.shown].filter(x => !y.res || y.res.sure[x])); CY.run(); y.shown = new Set([0, ...shown, ...Object.keys(y.known).map(Number)]); render(); });
   }
 };
 

@@ -3,9 +3,22 @@
 (function (root) {
   let WORDS = null, RANK = null, BYPAT = null;
   const pat = seq => { const m = new Map(); return Array.from(seq).map(c => { if (!m.has(c)) m.set(c, m.size); return m.get(c); }).join('.'); };
+  // apostrophe words: common contractions plus possessives ("dog's"); in codes the apostrophe is number 0
+  const CONTR = "i'm i'll i'd i've you're you'll you'd you've he's he'll he'd she's she'll she'd it's it'll it'd we're we'll we'd we've they're they'll they'd they've that's that'll that'd there's there'll here's what's what'll who's who'll who'd where's how's let's isn't aren't wasn't weren't don't doesn't didn't won't wouldn't can't couldn't shouldn't mustn't hasn't haven't hadn't needn't ain't o'clock y'all one's everyone's nobody's somebody's".split(' ');
   function index(list) {
-    WORDS = list.filter(Boolean); RANK = new Map(WORDS.map((w, i) => [w, i])); BYPAT = new Map();
-    for (const w of WORDS) { const k = pat(w); if (!BYPAT.has(k)) BYPAT.set(k, []); BYPAT.get(k).push(w); }
+    WORDS = list.filter(Boolean); RANK = new Map(WORDS.map((w, i) => [w, i]));
+    const extra = []; CONTR.forEach((w, i) => { if (!RANK.has(w)) { RANK.set(w, 150 + i * 8); extra.push(w); } });
+    WORDS.slice(0, 15000).forEach((w, i) => { if (w.length > 1 && !/s$/.test(w)) { const p = w + "'s"; if (!RANK.has(p)) { RANK.set(p, Math.round(i * 1.6) + 300); extra.push(p); } } });
+    BYPAT = new Map();
+    for (const w of WORDS.concat(extra).sort((a, b) => RANK.get(a) - RANK.get(b))) { const k = pat(w); if (!BYPAT.has(k)) BYPAT.set(k, []); BYPAT.get(k).push(w); }
+  }
+  // turn coded text into number-words: each different letter/symbol gets its own number, apostrophes become 0
+  function fromText(t) {
+    const map = new Map(), words = [];
+    String(t || '').toUpperCase().replace(/[’‘`´]/g, "'").split(/[\s\/|]+/).forEach(tok => {
+      const w = []; for (const ch of tok.replace(/^'+|'+$/g, '')) { if (ch === "'") { w.push(0); continue; } if (!/[A-Z0-9]/.test(ch)) continue; if (!map.has(ch)) map.set(ch, /[A-Z]/.test(ch) ? ch.charCodeAt(0) - 64 : 30 + map.size); w.push(map.get(ch)); }
+      if (w.some(n => n)) words.push(w); });
+    return words;
   }
   async function load(url) { if (WORDS) return; const t = await (await fetch(url)).text(); index(t.split(/\r?\n/).map(w => w.trim().toLowerCase())); }
   const cost = w => Math.log(RANK.get(w) + 60);
@@ -22,7 +35,7 @@
     const codes = [], seen = new Set();
     words.forEach(c => { const k = c.join(','); if (c.length && !seen.has(k)) { seen.add(k); codes.push(c); } });
     let tops = [], nodes = 0; const bound = () => tops.length < keep ? Infinity : tops[tops.length - 1].cost;
-    const key0 = {}; Object.entries(known).forEach(([n, L]) => { if (L) key0[n] = String(L).toLowerCase(); });
+    const key0 = { 0: "'" }; Object.entries(known).forEach(([n, L]) => { if (L) key0[n] = String(L).toLowerCase(); });
     function go(key, used, left, c, order) {
       if (++nodes > maxNodes) return;
       if (!left.length) { if (c < bound()) { tops.push({ cost: c, key: { ...key }, order: order.slice() }); tops.sort((a, b) => a.cost - b.cost); tops = tops.slice(0, keep); } return; }
@@ -39,12 +52,12 @@
     go({ ...key0 }, new Set([...Object.values(key0), ...banned.map(b => String(b).toLowerCase())]), codes, 0, []);
     if (!tops.length) return null; const best = tops[0];
     const close = tops.filter(t => t.cost <= best.cost + window);
-    const nums = [...new Set(words.flat())];
+    const nums = [...new Set(words.flat())].filter(n => n !== 0);
     const sure = {}; nums.forEach(n => { sure[n] = close.every(t => t.key[n] === best.key[n]); });
     const options = close.map(t => ({ plain: words.map(c => c.map(n => t.key[n] || '?').join('')), key: t.key, w: Math.exp(best.cost - t.cost) }));
     // best letter to guess next: the one that splits the likely answers most evenly (likelier answers count more)
     const tot = options.reduce((a, o) => a + o.w, 0), letters = {};
-    options.forEach(o => new Set(Object.values(o.key)).forEach(L => { letters[L] = (letters[L] || 0) + o.w; }));
+    options.forEach(o => new Set(Object.values(o.key).filter(L => /[a-z]/.test(L))).forEach(L => { letters[L] = (letters[L] || 0) + o.w; }));
     const guesses = Object.entries(letters).map(([L, w]) => ({ L, p: w / tot })).filter(g => g.p < 0.999).sort((a, b) => b.p * (1 - b.p) - a.p * (1 - a.p) || b.p - a.p);
     const plain = words.map(c => c.map(n => best.key[n] || '?').join(''));
     // other words that would also fit each word if its "own" numbers changed
@@ -56,6 +69,6 @@
     });
     return { key: best.key, plain, options, sure, guesses, order: best.order.map(i => words.findIndex(c => c.join(',') === codes[i].join(','))), alts, nodes, complete: nodes <= maxNodes };
   }
-  const api = { load, index, solve, fits, pat, rank: w => RANK && RANK.get(w), ready: () => !!WORDS };
+  const api = { load, index, solve, fromText, fits, pat, rank: w => RANK && RANK.get(w), ready: () => !!WORDS };
   if (typeof module !== 'undefined') module.exports = api; else root.Cipher = api;
 })(this);
